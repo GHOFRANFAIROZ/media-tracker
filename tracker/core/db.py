@@ -1,2 +1,145 @@
 # tracker/core/db.py
-"""يُبنى في خطوة لاحقة."""
+"""SQLite: إنشاء الجداول والقراءة والكتابة (sqlite3 من المكتبة القياسية)."""
+import json
+import sqlite3
+from datetime import datetime, timezone
+from pathlib import Path
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS jobs (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  type TEXT NOT NULL CHECK (type IN ('hashtag','page')),
+  platform TEXT NOT NULL CHECK (platform IN ('x','facebook')),
+  params_json TEXT NOT NULL DEFAULT '{}',
+  created_at TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'pending'
+    CHECK (status IN ('pending','running','done','failed')),
+  est_cost_usd REAL DEFAULT 0,
+  error TEXT,
+  source TEXT NOT NULL DEFAULT 'apify' CHECK (source IN ('apify','file','demo'))
+);
+CREATE TABLE IF NOT EXISTS posts (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  job_id INTEGER NOT NULL REFERENCES jobs(id),
+  platform TEXT NOT NULL, post_id TEXT NOT NULL, url TEXT,
+  author_name TEXT, author_handle TEXT, created_at TEXT, text TEXT,
+  likes INTEGER DEFAULT 0, reposts INTEGER DEFAULT 0,
+  replies_count INTEGER DEFAULT 0, views INTEGER, raw_json TEXT,
+  UNIQUE (platform, post_id, job_id)
+);
+CREATE TABLE IF NOT EXISTS comments (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  job_id INTEGER NOT NULL REFERENCES jobs(id),
+  platform TEXT NOT NULL, comment_id TEXT NOT NULL, post_id TEXT NOT NULL,
+  created_at TEXT, text TEXT, likes INTEGER DEFAULT 0,
+  author_hash TEXT, is_direct INTEGER NOT NULL DEFAULT 1, raw_json TEXT,
+  UNIQUE (platform, comment_id, job_id)
+);
+CREATE TABLE IF NOT EXISTS classifications (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  item_type TEXT NOT NULL CHECK (item_type IN ('post','comment')),
+  item_id INTEGER NOT NULL, label_id TEXT NOT NULL, reason_ar TEXT,
+  confidence REAL, model TEXT, created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS summaries (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  job_id INTEGER NOT NULL REFERENCES jobs(id),
+  kind TEXT NOT NULL CHECK (kind IN ('event','page')),
+  text_ar TEXT, stats_json TEXT, model TEXT, created_at TEXT NOT NULL
+);
+"""
+
+
+def _now():
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+def connect(path):
+    if path != ":memory:":
+        Path(path).parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(path)
+    conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA foreign_keys = ON")
+    conn.executescript(SCHEMA)
+    return conn
+
+
+def create_job(conn, job):
+    cur = conn.execute(
+        "INSERT INTO jobs (type, platform, params_json, created_at, status, est_cost_usd, source)"
+        " VALUES (?,?,?,?,?,?,?)",
+        (job.type, job.platform, json.dumps(job.params, ensure_ascii=False), _now(),
+         job.status, job.est_cost_usd, job.source))
+    conn.commit()
+    job.id = cur.lastrowid
+    return job.id
+
+
+def set_job_status(conn, job_id, status, error=None):
+    conn.execute("UPDATE jobs SET status=?, error=? WHERE id=?", (status, error, job_id))
+    conn.commit()
+
+
+def save_posts(conn, job_id, posts):
+    """يحفظ البوستات ويتجاهل المكرر داخل نفس المهمة. يرجع عدد المحفوظ."""
+    n = 0
+    for p in posts:
+        cur = conn.execute(
+            "INSERT OR IGNORE INTO posts (job_id, platform, post_id, url, author_name,"
+            " author_handle, created_at, text, likes, reposts, replies_count, views, raw_json)"
+            " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            (job_id, p.platform, p.post_id, p.url, p.author_name, p.author_handle,
+             p.created_at, p.text, p.likes, p.reposts, p.replies_count, p.views,
+             json.dumps(p.raw, ensure_ascii=False)))
+        n += cur.rowcount
+    conn.commit()
+    return n
+
+
+def save_comments(conn, job_id, comments):
+    """يحفظ التعليقات بدون أي اسم للمعلّق (author_hash فقط)."""
+    n = 0
+    for c in comments:
+        cur = conn.execute(
+            "INSERT OR IGNORE INTO comments (job_id, platform, comment_id, post_id, created_at,"
+            " text, likes, author_hash, is_direct, raw_json) VALUES (?,?,?,?,?,?,?,?,?,?)",
+            (job_id, c.platform, c.comment_id, c.post_id, c.created_at, c.text, c.likes,
+             c.author_hash, int(c.is_direct), json.dumps(c.raw, ensure_ascii=False)))
+        n += cur.rowcount
+    conn.commit()
+    return n
+
+
+def save_classification(conn, item_type, item_row_id, cls):
+    conn.execute(
+        "INSERT INTO classifications (item_type, item_id, label_id, reason_ar, confidence,"
+        " model, created_at) VALUES (?,?,?,?,?,?,?)",
+        (item_type, item_row_id, cls.label_id, cls.reason_ar, cls.confidence, cls.model, _now()))
+    conn.commit()
+
+
+def save_summary(conn, job_id, kind, text_ar, stats, model):
+    conn.execute(
+        "INSERT INTO summaries (job_id, kind, text_ar, stats_json, model, created_at)"
+        " VALUES (?,?,?,?,?,?)",
+        (job_id, kind, text_ar, json.dumps(stats, ensure_ascii=False), model, _now()))
+    conn.commit()
+
+
+def get_posts(conn, job_id):
+    return [dict(r) for r in conn.execute(
+        "SELECT * FROM posts WHERE job_id=? ORDER BY created_at", (job_id,))]
+
+
+def get_comments(conn, job_id, post_id=None, direct_only=True):
+    q, args = "SELECT * FROM comments WHERE job_id=?", [job_id]
+    if post_id is not None:
+        q += " AND post_id=?"
+        args.append(post_id)
+    if direct_only:
+        q += " AND is_direct=1"
+    return [dict(r) for r in conn.execute(q, args)]
+
+
+def list_jobs(conn):
+    return [dict(r) for r in conn.execute("SELECT * FROM jobs ORDER BY id DESC")]
