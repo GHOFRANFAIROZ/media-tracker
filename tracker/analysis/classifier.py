@@ -5,6 +5,7 @@
 """
 import json
 import logging
+import time
 from pathlib import Path
 
 from tracker.core import labels
@@ -91,21 +92,33 @@ def _failed(item_id, kind, model=""):
 
 
 def gemini_generate_factory(api_key):
-    """يرجع دالة generate(model, prompt) -> str تستخدم google-genai."""
+    """يرجع دالة generate(model, prompt) -> str تستخدم google-genai.
+
+    بعض النماذج ترفض إيقاف «التفكير» (400 INVALID_ARGUMENT)، فنعيد الطلب
+    مرة واحدة بدون هذا الإعداد ونتذكّر ذلك لهذا النموذج.
+    """
     from google import genai
-    from google.genai import types
+    from google.genai import errors, types
 
     client = genai.Client(api_key=api_key)
-    config = types.GenerateContentConfig(
-        temperature=0.1,
-        response_mime_type="application/json",
-        response_schema=RESPONSE_SCHEMA,
-        thinking_config=types.ThinkingConfig(thinking_budget=0),
-    )
+    base = dict(temperature=0.1, response_mime_type="application/json",
+                response_schema=RESPONSE_SCHEMA)
+    with_thinking_off = types.GenerateContentConfig(
+        **base, thinking_config=types.ThinkingConfig(thinking_budget=0))
+    plain = types.GenerateContentConfig(**base)
+    no_thinking_cfg = set()
 
     def generate(model, prompt):
-        resp = client.models.generate_content(model=model, contents=prompt, config=config)
-        return resp.text
+        if model not in no_thinking_cfg:
+            try:
+                return client.models.generate_content(
+                    model=model, contents=prompt, config=with_thinking_off).text
+            except errors.ClientError as exc:
+                if getattr(exc, "code", None) != 400:
+                    raise
+                log.info("model %s rejected thinking config; retrying without it", model)
+                no_thinking_cfg.add(model)
+        return client.models.generate_content(model=model, contents=prompt, config=plain).text
 
     return generate
 
@@ -113,14 +126,18 @@ def gemini_generate_factory(api_key):
 class Classifier:
     """يصنّف قوائم من (id, text) على دفعات.
 
-    الترتيب عند الفشل: النموذج الأساسي ← النموذج الاحتياطي ← إعادة محاولة واحدة.
+    الترتيب عند الفشل: النموذج الأساسي ← النموذج الاحتياطي ← إعادة محاولة واحدة
+    بالنموذج الأساسي بعد انتظار قصير (أخطاء الضغط المؤقت مثل 503 تزول غالباً).
     إن فشل كل شيء: NEUTRAL_OTHER مع confidence=0 وعلامة «غير مؤكد».
     """
 
-    def __init__(self, model, fallback_model, generate):
+    RETRY_DELAYS = (0, 2, 8)  # ثوانٍ قبل كل محاولة
+
+    def __init__(self, model, fallback_model, generate, sleep=time.sleep):
         self.model = model
         self.fallback_model = fallback_model
         self.generate = generate
+        self.sleep = sleep
 
     @classmethod
     def from_settings(cls, settings, generate=None):
@@ -131,15 +148,17 @@ class Classifier:
         return cls(settings.gemini_model, settings.gemini_fallback_model, generate)
 
     def _attempts(self):
-        return [self.model, self.fallback_model, self.fallback_model]
+        return [self.model, self.fallback_model, self.model]
 
     def classify_batch(self, items, kind):
         prompt = build_prompt(items, kind)
-        for model in self._attempts():
+        for delay, model in zip(self.RETRY_DELAYS, self._attempts()):
+            if delay:
+                self.sleep(delay)
             try:
                 entries = parse_response(self.generate(model, prompt))
             except Exception as exc:  # أي فشل في الشبكة أو الرد ← المحاولة التالية
-                log.warning("classify failed on %s: %s", model, exc)
+                log.warning("classify failed on %s: %s", model, str(exc)[:200])
                 continue
             by_id = {str(e.get("id")): e for e in entries}
             out = []
