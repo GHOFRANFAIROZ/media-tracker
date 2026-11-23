@@ -113,4 +113,4 @@ def test_sample_file_imports():
     path = Path(__file__).resolve().parents[1] / "sample_data" / "sample_x_hashtag.json"
     conn = db.connect(":memory:")
     _, report = import_files(conn, [(path.name, path.read_bytes())], "hashtag")
-    assert report["posts"] >= 20 and report["comments"] >= 20
+    assert report["posts"] == 24 and report["comments"] == 47  # لا تكرار في المعرّفات
