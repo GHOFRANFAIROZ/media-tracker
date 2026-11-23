@@ -32,6 +32,10 @@ html, body, .stApp, [data-testid="stSidebar"], [data-testid="stMarkdownContainer
   direction: rtl; text-align: right; font-family: {FONT};
 }}
 [data-testid="stSidebar"] {{ border-left: 1px solid #e2e8f0; }}
+/* في اتجاه RTL لا يخرج الشريط الجانبي المطويّ من الشاشة، فنخفيه صراحةً */
+[data-testid="stSidebar"][data-collapsed="true"],
+[data-testid="stSidebar"][aria-expanded="false"] {{
+  display: none; }}
 .js-plotly-plot, .js-plotly-plot * {{ direction: ltr; text-align: left; }}
 [data-testid="stMetricValue"] {{ direction: rtl; }}
 .tr-subtitle {{ color: #475569; margin-top: -0.6rem; font-size: 0.95rem; }}
