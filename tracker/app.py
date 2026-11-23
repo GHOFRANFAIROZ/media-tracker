@@ -5,6 +5,7 @@
 """
 import json
 import sys
+from datetime import date, timedelta
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -18,7 +19,10 @@ from tracker.analysis.summarizer import Summarizer  # noqa: E402
 from tracker.core import db  # noqa: E402
 from tracker.core.config import Settings  # noqa: E402
 from tracker.pipeline.cost import estimate_gemini_usd  # noqa: E402
+from tracker.pipeline import jobs  # noqa: E402
 from tracker.pipeline.jobs import analyze_job  # noqa: E402
+from tracker.sources.apify_runner import ApifyRunner  # noqa: E402
+from tracker.sources.base import FetchError  # noqa: E402
 from tracker.sources.file_import import ImportError_, import_files, read_items  # noqa: E402
 from tracker.sources.normalize import normalize_items  # noqa: E402
 from tracker.ui import texts as T  # noqa: E402
@@ -29,9 +33,8 @@ SAMPLE_FILE = ROOT / "sample_data" / "sample_x_hashtag.json"
 JOB_TYPES = {T.JOB_TYPE_HASHTAG: "hashtag", T.JOB_TYPE_PAGE: "page"}
 
 
-@st.cache_resource
 def get_settings():
-    return Settings.from_env()
+    return Settings.from_env()  # بلا تخزين مؤقت: القراءة رخيصة، وتسهّل الاختبارات
 
 
 @st.cache_resource
@@ -46,6 +49,22 @@ def engines(settings):
         return None, None
 
 
+def make_progress(bar):
+    """دالة تقدّم واحدة لكل المراحل: الجلب ثم التصنيف ثم الملخص."""
+    def progress(stage, done, total):
+        if stage == "fetch_posts":
+            bar.progress(0.05, text=T.STAGE_FETCH_POSTS)
+        elif stage == "fetch_comments":
+            bar.progress(0.15, text=T.STAGE_FETCH_COMMENTS)
+        elif stage == "summary":
+            bar.progress(1.0, text=T.STAGE_SUMMARY)
+        else:
+            msg = T.STAGE_POSTS if stage == "posts" else T.STAGE_COMMENTS
+            bar.progress(min(1.0, done / max(total, 1)),
+                         text=msg.format(done=done, total=total))
+    return progress
+
+
 def run_analysis(conn, settings, job_id, clf=None, summ=None):
     """يشغّل التحليل مع شريط تقدّم. يرجع True عند النجاح."""
     if clf is None:
@@ -54,13 +73,7 @@ def run_analysis(conn, settings, job_id, clf=None, summ=None):
         st.error(T.NO_KEY)
         return False
     bar = st.progress(0.0, text=T.STAGE_POSTS.format(done=0, total="…"))
-
-    def progress(stage, done, total):
-        if stage == "summary":
-            bar.progress(1.0, text=T.STAGE_SUMMARY)
-            return
-        msg = T.STAGE_POSTS if stage == "posts" else T.STAGE_COMMENTS
-        bar.progress(min(1.0, done / max(total, 1)), text=msg.format(done=done, total=total))
+    progress = make_progress(bar)
 
     try:
         analyze_job(conn, job_id, clf, summ, per_post=settings.max_comments_per_post,
@@ -151,27 +164,110 @@ def page_history(conn, settings):
     render_job(conn, job_id, key="history")
 
 
+def fetch_controls(spec, settings):
+    """الكلفة التقديرية والتنبيهات. يرجع True إن كان التشغيل مسموحاً."""
+    if not settings.apify_token:
+        st.warning(T.NO_APIFY)
+        return False
+    if spec is None:
+        return False
+    est = jobs.estimate(spec, settings)
+    st.info(T.EST_FETCH.format(**est))
+    st.caption(T.CAP_NOTE.format(cap=settings.max_usd_per_job))
+    if est["total"] > settings.max_usd_per_job:
+        st.error(jobs.MSG_TOO_COSTLY.format(usd=est["total"], cap=settings.max_usd_per_job))
+        return False
+    return True
+
+
+def start_fetch(conn, settings, spec, refresh, key):
+    clf, summ = engines(settings)
+    if clf is None:
+        st.error(T.NO_KEY)
+        return
+    with st.status(T.STAGE_FETCH_POSTS, expanded=True) as status:
+        bar = st.progress(0.0, text=T.STAGE_FETCH_POSTS)
+        try:
+            runner = ApifyRunner(settings.apify_token, max_usd=settings.max_usd_per_job)
+            job_id, cached = jobs.run_fetch_job(conn, settings, spec, runner, clf, summ,
+                                                refresh=refresh, progress=make_progress(bar))
+        except FetchError as exc:
+            bar.empty()
+            status.update(label=str(exc), state="error")
+            return
+        except Exception as exc:  # التحليل بعد الجلب
+            bar.empty()
+            status.update(label=T.FAILED.format(err=str(exc)[:200]), state="error")
+            return
+        bar.empty()
+        status.update(label=T.FETCH_DONE, state="complete", expanded=False)
+    st.session_state[key] = (job_id, cached)
+
+
+def show_fetch_result(conn, key):
+    if not st.session_state.get(key):
+        return
+    job_id, cached = st.session_state[key]
+    st.divider()
+    if cached:
+        st.info(T.CACHED)
+    job = db.get_job(conn, job_id)
+    if job and job["params"].get("comments_error"):
+        st.warning(T.COMMENTS_FAILED.format(err=job["params"]["comments_error"]))
+    render_job(conn, job_id, key=key)
+
+
 def page_hashtag(conn, settings):
-    st.info(T.FETCH_SOON)
-    with st.form("hashtag_form"):
-        c1, c2 = st.columns(2)
-        c1.text_input(T.HASHTAG_FIELD, placeholder="#مثال")
-        c2.text_input(T.KEYWORDS_FIELD)
-        c1.date_input(T.DATE_FROM)
-        c2.date_input(T.DATE_TO)
-        c1.selectbox(T.COUNT_FIELD, [50, 100, 200, 500])
-        c2.checkbox(T.WITH_COMMENTS, value=True)
-        st.form_submit_button(T.START, disabled=True)
+    st.caption(T.HASHTAG_HELP)
+    st.caption(T.X_FREE_NOTE + " " + T.FB_HASHTAG_NOTE)
+    c1, c2 = st.columns(2)
+    tag = c1.text_input(T.HASHTAG_FIELD, placeholder="#مثال")
+    keywords = c2.text_input(T.KEYWORDS_FIELD)
+    today = date.today()
+    d_from = c1.date_input(T.DATE_FROM, value=today - timedelta(days=7), max_value=today)
+    d_to = c2.date_input(T.DATE_TO, value=today, max_value=today)
+    count = c1.selectbox(T.COUNT_FIELD, [50, 100, 200, 500])
+    title = c2.text_input(T.JOB_TITLE, help=T.JOB_TITLE_HELP)
+    with_comments = st.checkbox(T.WITH_COMMENTS.format(n=settings.top_posts_for_comments),
+                                value=True)
+    refresh = st.checkbox(T.REFRESH)
+    spec, problem = None, None
+    if tag.strip():
+        try:
+            spec = jobs.hashtag_spec(tag, keywords, d_from, d_to, count, with_comments, title)
+        except FetchError as exc:
+            problem = str(exc)
+    if problem:
+        st.error(problem)
+    allowed = fetch_controls(spec, settings)
+    if st.button(T.START, type="primary", disabled=not allowed, key="hashtag_start"):
+        start_fetch(conn, settings, spec, refresh, "hashtag_job")
+    show_fetch_result(conn, "hashtag_job")
 
 
 def page_page(conn, settings):
-    st.info(T.FETCH_SOON)
-    with st.form("page_form"):
-        st.text_input(T.PAGE_URL_FIELD, placeholder="https://www.facebook.com/… أو https://x.com/…")
-        c1, c2 = st.columns(2)
-        c1.selectbox(T.COUNT_FIELD, [20, 50])
-        c2.checkbox(T.WITH_COMMENTS, value=True)
-        st.form_submit_button(T.START, disabled=True)
+    st.caption(T.PAGE_HELP)
+    url = st.text_input(T.PAGE_URL_FIELD,
+                        placeholder="https://www.facebook.com/… أو https://x.com/… أو ‎@اسم")
+    c1, c2 = st.columns(2)
+    count = c1.selectbox(T.COUNT_FIELD, [20, 50])
+    title = c2.text_input(T.JOB_TITLE, help=T.JOB_TITLE_HELP)
+    with_comments = st.checkbox(T.WITH_COMMENTS.format(n=settings.top_posts_for_comments),
+                                value=True)
+    refresh = st.checkbox(T.REFRESH)
+    spec = None
+    if url.strip():
+        try:
+            spec = jobs.page_spec(url, count, with_comments, title)
+            st.caption(T.DETECTED.format(platform=T.PLATFORM_NAMES[spec.platform]))
+            if spec.platform == "x":
+                st.caption(T.X_FREE_NOTE)
+        except FetchError as exc:
+            st.error(str(exc))
+    allowed = fetch_controls(spec, settings)
+    if st.button(T.START, type="primary", disabled=not allowed, key="page_start"):
+        start_fetch(conn, settings, spec, refresh, "page_job")
+    show_fetch_result(conn, "page_job")
 
 
 def page_demo(conn, settings):
