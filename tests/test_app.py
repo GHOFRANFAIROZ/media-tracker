@@ -105,3 +105,17 @@ def test_page_url_detection_in_ui(fetch_app):
     assert any("الرابط غير معروف" in e.value for e in at.error)
     at.text_input[0].input("https://www.facebook.com/SomePage").run()
     assert any("فيسبوك" in c.value for c in at.caption)
+
+
+def test_demo_save_then_open(app, tmp_path, monkeypatch):
+    monkeypatch.setenv("TRACKER_DEMO_PATH", str(tmp_path / "demo.json"))
+    app.run()
+    app.sidebar.radio[0].set_value(T.PAGE_DEMO).run()
+    assert any(T.DEMO_MISSING in i.value for i in app.info)
+    app.sidebar.radio[0].set_value(T.PAGE_HISTORY).run()
+    next(b for b in app.button if b.label == T.DEMO_SAVE).click().run()
+    assert (tmp_path / "demo.json").exists()
+    app.sidebar.radio[0].set_value(T.PAGE_DEMO).run()
+    assert not app.exception
+    assert any("وضع العرض" in s.value for s in app.success)
+    assert T.SUMMARY_TITLE in " ".join(m.value for m in app.markdown)

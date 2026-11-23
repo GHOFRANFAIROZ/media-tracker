@@ -19,7 +19,7 @@ from tracker.analysis.summarizer import Summarizer  # noqa: E402
 from tracker.core import db  # noqa: E402
 from tracker.core.config import Settings  # noqa: E402
 from tracker.pipeline.cost import estimate_gemini_usd  # noqa: E402
-from tracker.pipeline import jobs  # noqa: E402
+from tracker.pipeline import demo, jobs  # noqa: E402
 from tracker.pipeline.jobs import analyze_job  # noqa: E402
 from tracker.sources.apify_runner import ApifyRunner  # noqa: E402
 from tracker.sources.base import FetchError  # noqa: E402
@@ -160,6 +160,9 @@ def page_history(conn, settings):
     if job and job["status"] != "done" and st.button(T.REANALYZE):
         if run_analysis(conn, settings, job_id):
             st.rerun()
+    if job and job["status"] == "done" and job["source"] != "demo":
+        if st.button(T.DEMO_SAVE, key=f"demo_save_{job_id}"):
+            st.success(T.DEMO_SAVED.format(path=demo.save_demo(conn, job_id)))
     st.divider()
     render_job(conn, job_id, key="history")
 
@@ -271,7 +274,25 @@ def page_page(conn, settings):
 
 
 def page_demo(conn, settings):
-    st.info(T.DEMO_MISSING)
+    st.caption(T.DEMO_HELP)
+    other = st.file_uploader(T.DEMO_OTHER, type=["json"], key="demo_upload")
+    try:
+        if other is not None:
+            job_id = demo.load_demo_file(conn, data=json.loads(other.getvalue() or b"{}"))
+        else:
+            job_id = demo.load_demo_file(conn)
+    except (demo.DemoError, ValueError) as exc:
+        st.error(str(exc))
+        return
+    if not job_id:
+        st.info(T.DEMO_MISSING)
+        return
+    params = db.get_job(conn, job_id)["params"]
+    st.success(T.DEMO_LOADED.format(
+        source=T.SOURCE_AR.get(params.get("original_source"), T.NONE),
+        date=fmt_date(params.get("original_created_at"))))
+    st.divider()
+    render_job(conn, job_id, key="demo")
 
 
 PAGES = {T.PAGE_UPLOAD: page_upload, T.PAGE_HISTORY: page_history,
