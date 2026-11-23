@@ -58,3 +58,64 @@ def test_upload_without_key_shows_arabic_error(app):
     app.button[0].click().run()
     assert any(T.NO_KEY in err.value for err in app.error)
     assert len(db.list_jobs(db.connect(app.db_path))) == 1  # لا مهمة ناقصة بلا مفتاح
+
+
+@pytest.fixture
+def fetch_app(tmp_path, monkeypatch):
+    """الواجهة مع Apify و Gemini مزيّفين."""
+    import json as _json
+
+    from test_fetch import FakeRunner, X_POSTS, X_REPLIES, engines
+
+    from tracker.analysis.classifier import Classifier
+    from tracker.analysis.summarizer import Summarizer
+    from tracker.sources import apify_runner, apify_x
+
+    clf, summ = engines()
+    monkeypatch.setattr(Classifier, "from_settings", classmethod(lambda cls, s: clf))
+    monkeypatch.setattr(Summarizer, "from_settings", classmethod(lambda cls, s: summ))
+    data = {apify_x.SEARCH_ACTOR: X_POSTS, apify_x.REPLIES_ACTOR: X_REPLIES}
+    monkeypatch.setattr(apify_runner, "ApifyRunner", lambda *a, **k: FakeRunner(data))
+    monkeypatch.setenv("TRACKER_DB_PATH", str(tmp_path / "f.db"))
+    monkeypatch.setenv("APIFY_TOKEN", "fake")
+    assert _json  # يبقي الاستيراد مستخدماً
+    return streamlit_testing.AppTest.from_file(str(ROOT / "tracker" / "app.py"),
+                                               default_timeout=30)
+
+
+def test_hashtag_fetch_flow(fetch_app):
+    at = fetch_app
+    at.run()
+    at.sidebar.radio[0].set_value(T.PAGE_HASHTAG).run()
+    at.text_input[0].input("أزمة_المياه_التجريبية").run()
+    assert any("الكلفة التقديرية" in i.value for i in at.info)
+    at.button[0].click().run()
+    assert not at.exception
+    html = " ".join(m.value for m in at.markdown)
+    assert "tr-post gap" in html and T.DISCLAIMER in html
+    at.button[0].click().run()  # نفس الطلب في نفس اليوم ← نتيجة محفوظة
+    assert any(T.CACHED in i.value for i in at.info)
+
+
+def test_page_url_detection_in_ui(fetch_app):
+    at = fetch_app
+    at.run()
+    at.sidebar.radio[0].set_value(T.PAGE_PAGE).run()
+    at.text_input[0].input("https://example.com/x").run()
+    assert any("الرابط غير معروف" in e.value for e in at.error)
+    at.text_input[0].input("https://www.facebook.com/SomePage").run()
+    assert any("فيسبوك" in c.value for c in at.caption)
+
+
+def test_demo_save_then_open(app, tmp_path, monkeypatch):
+    monkeypatch.setenv("TRACKER_DEMO_PATH", str(tmp_path / "demo.json"))
+    app.run()
+    app.sidebar.radio[0].set_value(T.PAGE_DEMO).run()
+    assert any(T.DEMO_MISSING in i.value for i in app.info)
+    app.sidebar.radio[0].set_value(T.PAGE_HISTORY).run()
+    next(b for b in app.button if b.label == T.DEMO_SAVE).click().run()
+    assert (tmp_path / "demo.json").exists()
+    app.sidebar.radio[0].set_value(T.PAGE_DEMO).run()
+    assert not app.exception
+    assert any("وضع العرض" in s.value for s in app.success)
+    assert T.SUMMARY_TITLE in " ".join(m.value for m in app.markdown)

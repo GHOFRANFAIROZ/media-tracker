@@ -49,4 +49,17 @@
 - يمكن رفع أكثر من ملف في مهمة واحدة، مثل ملف البوستات مع ملف التعليقات.
 
 ## ملف تجريبي
-`sample_data/sample_x_hashtag.json` بيانات **مصطنعة بالكامل** بشكل مخرجات X المتوقع. فيه 24 بوستاً و47 رداً على بوستين، بحسابات وهمية. للتجربة فقط.
+`sample_data/sample_x_hashtag.json` بيانات **مصطنعة بالكامل** بشكل مخرجات X المتوقع. فيه 24 بوستاً و47 رداً على بوستين (25 و22)، بحسابات وهمية. للتجربة فقط.
+
+## مدخلات أدوات الجلب (الخطوة 5)
+> ⚠️ متوقعة من توثيق الأدوات أيضاً. تُراجَع عند أول تشغيل حقيقي. مكانها في `tracker/sources/apify_x.py` و`apify_facebook.py`.
+
+| الأداة | المدخلات التي نرسلها |
+|---|---|
+| `apidojo/tweet-scraper` (هاشتاج) | `searchTerms: ["#وسم كلمات lang:ar"]`, `maxItems` (50 على الأقل), `sort: "Latest"`, `start`, `end` (اليوم التالي لنهاية الفترة لأنها غير مشمولة) |
+| `apidojo/tweet-scraper` (حساب) | `searchTerms: ["from:handle"]`, `maxItems` (50 على الأقل، ثم نعرض العدد المختار) |
+| `apidojo/twitter-scraper-lite` (ردود) | `searchTerms: ["conversation_id:<id>", ...]` لأكثر 5 منشورات تفاعلاً، `sort: "Latest"` |
+| `apify/facebook-posts-scraper` | `startUrls: [{url}]`, `resultsLimit` |
+| `apify/facebook-comments-scraper` | `startUrls` لروابط أكثر 5 منشورات تفاعلاً، `resultsLimit` لكل منشور، `includeNestedComments: false` |
+
+كل تشغيل يمرّر `max_total_charge_usd = MAX_USD_PER_JOB` إلى المكتبة كسقف كلفة.
