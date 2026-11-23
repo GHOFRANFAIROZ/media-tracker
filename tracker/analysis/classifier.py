@@ -91,8 +91,10 @@ def _failed(item_id, kind, model=""):
                           uncertain=True)
 
 
-def gemini_generate_factory(api_key):
+def gemini_generate_factory(api_key, schema=None, temperature=0.1):
     """يرجع دالة generate(model, prompt) -> str تستخدم google-genai.
+
+    schema: شكل JSON المطلوب (الافتراضي: شكل التصنيف).
 
     بعض النماذج ترفض إيقاف «التفكير» (400 INVALID_ARGUMENT)، فنعيد الطلب
     مرة واحدة بدون هذا الإعداد ونتذكّر ذلك لهذا النموذج.
@@ -101,8 +103,8 @@ def gemini_generate_factory(api_key):
     from google.genai import errors, types
 
     client = genai.Client(api_key=api_key)
-    base = dict(temperature=0.1, response_mime_type="application/json",
-                response_schema=RESPONSE_SCHEMA)
+    base = dict(temperature=temperature, response_mime_type="application/json",
+                response_schema=schema or RESPONSE_SCHEMA)
     with_thinking_off = types.GenerateContentConfig(
         **base, thinking_config=types.ThinkingConfig(thinking_budget=0))
     plain = types.GenerateContentConfig(**base)
