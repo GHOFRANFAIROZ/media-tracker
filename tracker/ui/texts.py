@@ -1,2 +1,129 @@
 # tracker/ui/texts.py
-"""يُبنى في خطوة لاحقة."""
+"""كل نصوص الواجهة في مكان واحد: عربية فصحى، بصياغة محايدة جنسياً."""
+
+APP_TITLE = "أداة تتبّع المحتوى وتحليله"
+APP_SUBTITLE = "نموذج عرض — التصنيف الآلي إشارة للمراجعة البشرية، وليس حكماً"
+
+NAV_LABEL = "القسم"
+PAGE_HASHTAG = "تتبّع هاشتاج"
+PAGE_PAGE = "تتبّع صفحة"
+PAGE_UPLOAD = "رفع ملف"
+PAGE_HISTORY = "النتائج السابقة"
+PAGE_DEMO = "وضع العرض"
+PAGES = [PAGE_UPLOAD, PAGE_HISTORY, PAGE_HASHTAG, PAGE_PAGE, PAGE_DEMO]
+
+# --- رفع ملف
+UPLOAD_HELP = ("يُرجى رفع ملف أو أكثر مصدّر من Apify بصيغة JSON أو CSV. يمكن رفع ملف "
+               "المنشورات مع ملف التعليقات معاً.")
+UPLOAD_FIELD = "الملفات"
+JOB_TYPE = "نوع التحليل"
+JOB_TYPE_HASHTAG = "هاشتاج أو حدث"
+JOB_TYPE_PAGE = "صفحة أو حساب"
+JOB_TITLE = "عنوان المهمة (اختياري)"
+JOB_TITLE_HELP = "مثلاً اسم الهاشتاج أو الصفحة، ليظهر في النتائج السابقة."
+TRY_SAMPLE = "استخدام الملف التجريبي (بيانات مصطنعة)"
+EST_COST = "الكلفة التقديرية للتحليل: نحو {usd}$ ({posts} منشوراً و{comments} تعليقاً)"
+START_ANALYSIS = "ابدأ التحليل"
+NO_FILES = "يُرجى اختيار ملف أولاً."
+NO_KEY = ("مفتاح Gemini غير موجود في ملف ‎.env‎. يُرجى إضافته ثم إعادة تشغيل الأداة. "
+          "التفاصيل في docs/RUN.md.")
+STAGE_IMPORT = "قراءة الملفات وحفظها…"
+STAGE_POSTS = "تصنيف المنشورات: {done} من {total}"
+STAGE_COMMENTS = "تصنيف التعليقات: {done} من {total}"
+STAGE_SUMMARY = "حساب المؤشرات وكتابة الملخص…"
+IMPORT_REPORT = ("قُرئ {items} عنصراً: {posts} منشوراً و{comments} تعليقاً. "
+                 "عناصر غير معروفة: {skipped}. تعليقات بلا منشور مطابق: {orphans}.")
+DONE = "اكتمل التحليل."
+FAILED = "تعذّر إكمال التحليل: {err}"
+READ_ERROR = "تعذّرت قراءة الملف: {err}"
+
+# --- الجلب التلقائي (الخطوة 5)
+FETCH_SOON = ("الجلب التلقائي من المنصات يُفعَّل بعد ربط حساب Apify. يمكن الآن تجربة "
+              "التحليل كاملاً من قسم «رفع ملف».")
+HASHTAG_FIELD = "الهاشتاج"
+KEYWORDS_FIELD = "كلمات مفتاحية (اختياري)"
+DATE_FROM = "التاريخ من"
+DATE_TO = "التاريخ إلى"
+COUNT_FIELD = "العدد"
+WITH_COMMENTS = "تحليل تعليقات أكثر المنشورات تفاعلاً"
+PAGE_URL_FIELD = "رابط الصفحة أو الحساب"
+START = "ابدأ"
+
+# --- وضع العرض
+DEMO_MISSING = ("لا توجد نتيجة محفوظة لوضع العرض بعد. تُحفظ نتيجة حقيقية في "
+                "sample_data/demo_job.json في الخطوة 6.")
+
+# --- النتائج
+HISTORY_EMPTY = "لا توجد نتائج محفوظة بعد."
+HISTORY_PICK = "اختيار نتيجة"
+JOB_LABEL = "#{id} — {title} — {type} — {created}"
+STATUS = {"pending": "بانتظار البدء", "running": "قيد التحليل", "done": "مكتمل",
+          "failed": "متعثّر"}
+TYPE_AR = {"hashtag": "هاشتاج", "page": "صفحة"}
+PLATFORM_AR = {"x": "X", "facebook": "فيسبوك"}
+SOURCE_AR = {"apify": "جلب تلقائي", "file": "ملف مرفوع", "demo": "وضع العرض"}
+NOT_ANALYZED = "لم يكتمل تحليل هذه المهمة."
+REANALYZE = "إكمال التحليل"
+
+SUMMARY_TITLE = "الملخص"
+DISCLAIMER = "قراءة آلية — إشارات لا أحكام، وتحتاج مراجعة بشرية."
+SUMMARY_TEMPLATE_NOTE = "(ملخص قالبي من الأرقام، لتعذّر الوصول إلى النموذج)"
+
+CARD_POSTS = "عدد المنشورات"
+CARD_HARMFUL = "نسبة المحتوى الضار"
+CARD_IGNITION = "أعلى مؤشر اشتعال"
+CARD_PERIOD = "الفترة"
+CARD_TREND = "مسار الخطاب"
+CARD_UNCERTAIN = "تصنيفات غير مؤكدة"
+CARD_COMMENTS = "تعليقات مباشرة مصنّفة"
+CARD_COMPLETENESS = "اكتمال التعليقات"
+SAMPLE_N = "عينة {n}"
+PERIOD_RANGE = "من {start} إلى {end}"
+CARD_TAGS = "أبرز الوسوم"
+NONE = "—"
+
+CHART_LABELS = "توزيع التصنيفات"
+CHART_TIMELINE_DAY = "المنشورات عبر الأيام مع نسبة الضار"
+CHART_TIMELINE_HOUR = "المنشورات عبر الساعات مع نسبة الضار"
+AXIS_COUNT = "عدد المنشورات"
+AXIS_HARMFUL = "نسبة الضار"
+
+GAP_ALERT = ("{n} منشور غير ضار بتعليقات مشتعلة (مؤشر الاشتعال ≥ 30%). "
+             "هذه المنشورات مميّزة بإطار برتقالي في القائمة.")
+
+POSTS_TITLE = "المنشورات"
+FILTER_LABELS = "التصنيف"
+ALL_LABELS = "كل التصنيفات"
+SORT_BY = "الترتيب"
+SORT_NEWEST = "الأحدث"
+SORT_ENGAGED = "الأكثر تفاعلاً"
+SORT_IGNITION = "الأعلى اشتعالاً"
+SORTS = [SORT_ENGAGED, SORT_NEWEST, SORT_IGNITION]
+ONLY_GAPS = "منشورات الفجوة فقط"
+SHOWING = "عرض {shown} من {total}"
+SHOW_COUNT = "عدد المنشورات المعروضة"
+SHOW_ALL = "الكل ({n})"
+
+OPEN_ORIGINAL = "فتح المنشور الأصلي"
+LIKES = "إعجاب"
+REPOSTS = "إعادة نشر/مشاركة"
+REPLIES = "تعليق"
+VIEWS = "مشاهدة"
+UNCERTAIN = "تصنيف غير مؤكد"
+UNCLASSIFIED = "لم يُصنَّف"
+IGNITION_BADGE = "مؤشر الاشتعال {pct} (عينة {n})"
+SMALL_SAMPLE = "عينة صغيرة"
+GAP_BADGE = "فجوة: منشور غير ضار وتعليقات مشتعلة"
+COMMENTS_EXPANDER = "عرض التعليقات المصنّفة ({n})"
+COMMENTS_NOTE = ("تُعرض التعليقات المباشرة فقط، بدون أي معلومة عن هوية أصحابها، "
+                 "والمصنّفة ضارة أولاً.")
+COMPLETENESS = "جُلب {fetched} من {total} تعليقاً تعرضه المنصة"
+
+EXPORT = "تصدير النتائج (CSV)"
+CSV_COLS = {"post_id": "معرّف المنشور", "platform": "المنصة", "created_at": "التاريخ",
+            "author_handle": "الحساب", "author_name": "الاسم", "text": "النص",
+            "url": "الرابط", "likes": "إعجابات", "reposts": "إعادة نشر/مشاركات",
+            "replies_count": "تعليقات", "engagement": "التفاعل", "label_ar": "التصنيف",
+            "harmful": "ضار؟", "reason_ar": "سبب التصنيف", "confidence": "الثقة",
+            "ignition": "مؤشر الاشتعال", "ignition_n": "عينة التعليقات"}
+YES, NO = "نعم", "لا"

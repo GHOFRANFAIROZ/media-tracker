@@ -1,0 +1,13 @@
+# .streamlit/config.toml
+[browser]
+gatherUsageStats = false
+
+[server]
+maxUploadSize = 50
+
+[theme]
+base = "light"
+primaryColor = "#1e40af"
+
+[client]
+toolbarMode = "minimal"

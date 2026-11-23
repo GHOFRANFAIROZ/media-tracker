@@ -57,7 +57,7 @@ def _now():
 def connect(path):
     if path != ":memory:":
         Path(path).parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(path)
+    conn = sqlite3.connect(path, check_same_thread=False)  # Streamlit يعيد التشغيل في خيوط
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
     conn.executescript(SCHEMA)
@@ -143,3 +143,59 @@ def get_comments(conn, job_id, post_id=None, direct_only=True):
 
 def list_jobs(conn):
     return [dict(r) for r in conn.execute("SELECT * FROM jobs ORDER BY id DESC")]
+
+
+def get_job(conn, job_id):
+    row = conn.execute("SELECT * FROM jobs WHERE id=?", (job_id,)).fetchone()
+    if row is None:
+        return None
+    job = dict(row)
+    job["params"] = json.loads(job.get("params_json") or "{}")
+    return job
+
+
+_LATEST = ("LEFT JOIN classifications c ON c.id = (SELECT MAX(id) FROM classifications"
+           " WHERE item_type='{t}' AND item_id={a}.id)")
+
+
+def posts_with_labels(conn, job_id):
+    """البوستات مع آخر تصنيف لكل منها (أو None إن لم تُصنَّف)."""
+    q = ("SELECT p.*, c.label_id, c.reason_ar, c.confidence, c.model AS cls_model"
+         " FROM posts p " + _LATEST.format(t="post", a="p") +
+         " WHERE p.job_id=? ORDER BY p.created_at")
+    return [dict(r) for r in conn.execute(q, (job_id,))]
+
+
+def comments_with_labels(conn, job_id):
+    q = ("SELECT m.id, m.platform, m.comment_id, m.post_id, m.created_at, m.text, m.likes,"
+         " m.author_hash, m.is_direct, c.label_id, c.reason_ar, c.confidence,"
+         " c.model AS cls_model FROM comments m " + _LATEST.format(t="comment", a="m") +
+         " WHERE m.job_id=?")
+    return [dict(r) for r in conn.execute(q, (job_id,))]
+
+
+def latest_summary(conn, job_id):
+    row = conn.execute("SELECT * FROM summaries WHERE job_id=? ORDER BY id DESC LIMIT 1",
+                       (job_id,)).fetchone()
+    if row is None:
+        return None
+    out = dict(row)
+    out["stats"] = json.loads(out.get("stats_json") or "{}")
+    return out
+
+
+def save_classifications(conn, item_type, pairs):
+    """pairs: قائمة (row_id, Classification). حفظ دفعة واحدة."""
+    now = _now()
+    conn.executemany(
+        "INSERT INTO classifications (item_type, item_id, label_id, reason_ar, confidence,"
+        " model, created_at) VALUES (?,?,?,?,?,?,?)",
+        [(item_type, int(rid), c.label_id, c.reason_ar, c.confidence, c.model, now)
+         for rid, c in pairs])
+    conn.commit()
+
+
+def update_job_params(conn, job_id, params):
+    conn.execute("UPDATE jobs SET params_json=? WHERE id=?",
+                 (json.dumps(params, ensure_ascii=False), job_id))
+    conn.commit()
