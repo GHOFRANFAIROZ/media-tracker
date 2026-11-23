@@ -35,18 +35,25 @@ KIND_INSTRUCTIONS = {
 }
 
 
+def _pct(x):
+    return f"{round((x or 0) * 100)}%"
+
+
 def stats_for_prompt(stats):
     """نسخة مختصرة من المؤشرات للنموذج (بلا تفاصيل كل بوست)."""
     top_ign = stats.get("top_ignition")
+    per = stats.get("period") or {}
     return {
         "عدد_المنشورات": stats.get("n_posts"),
-        "الفترة": stats.get("period"),
-        "نسبة_الضار": stats.get("harmful_pct"),
+        "الفترة": {"من": (per.get("start") or "")[:10], "إلى": (per.get("end") or "")[:10],
+                   "عدد_الأيام": per.get("days")},
+        "نسبة_الضار": _pct(stats.get("harmful_pct")),
         "توزيع_التصنيفات": {d["label_ar"]: d["count"] for d in stats.get("labels", [])
                             if d["count"]},
         "مسار_نسبة_الضار": (stats.get("trend") or {}).get("direction"),
         "أبرز_الوسوم": [t["tag"] for t in stats.get("top_hashtags", [])[:5]],
-        "أعلى_مؤشر_اشتعال": top_ign and {"النسبة": top_ign["index"], "العينة": top_ign["n"]},
+        "أعلى_مؤشر_اشتعال": top_ign and {"النسبة": _pct(top_ign["index"]),
+                                         "عدد_التعليقات_المصنفة": top_ign["n"]},
         "بوستات_غير_ضارة_بتعليقات_مشتعلة": len(stats.get("gap_posts", [])),
     }
 
@@ -61,10 +68,6 @@ def build_prompt(kind, stats, posts):
             .replace("{kind_instructions}", KIND_INSTRUCTIONS.get(kind, ""))
             .replace("{stats_json}", json.dumps(stats_for_prompt(stats), ensure_ascii=False))
             .replace("{samples_json}", json.dumps(samples, ensure_ascii=False)))
-
-
-def _pct(x):
-    return f"{round((x or 0) * 100)}%"
 
 
 def template_summary(kind, stats):

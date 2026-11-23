@@ -31,6 +31,7 @@ def test_prompt_has_code_numbers_and_samples():
     p = build_prompt("event", STATS, POSTS)
     assert '"عدد_المنشورات": 20' in p and "#وسم" in p
     assert p.count('"text"') == 15  # عينة أكثر 15 تفاعلاً
+    assert '"نسبة_الضار": "25%"' in p  # نِسب جاهزة لا كسور عشرية
 
 
 def test_model_summary_trimmed_to_three_lines():

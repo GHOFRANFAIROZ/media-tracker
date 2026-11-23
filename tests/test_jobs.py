@@ -40,6 +40,7 @@ def test_analyze_sample_end_to_end():
     assert stats["top_ignition"]["n"] == 25 and stats["gap_posts"]
     assert db.get_job(conn, job_id)["status"] == "done"
     assert db.latest_summary(conn, job_id)["text_ar"] == "سطر\nسطر"
+    assert db.get_job(conn, job_id)["params"]["title"] == "#أزمة_المياه_التجريبية"
     # تشغيل ثانٍ لا يعيد تصنيف ما صُنِّف
     n_before = conn.execute("SELECT COUNT(*) FROM classifications").fetchone()[0]
     run(conn, job_id)

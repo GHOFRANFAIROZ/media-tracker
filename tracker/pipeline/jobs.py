@@ -61,6 +61,13 @@ def analyze_job(conn, job_id, classifier, summarizer, top_n=None, per_post=200,
         if progress:
             progress("summary", 0, 1)
         stats = metrics.compute(posts, comments)
+        if not job["params"].get("title"):  # عنوان تلقائي: أبرز وسم، أو اسم الصفحة
+            if job["type"] == "hashtag" and stats["top_hashtags"]:
+                auto = stats["top_hashtags"][0]["tag"]
+            else:
+                auto = posts[0].get("author_name") if posts else ""
+            if auto:
+                db.update_job_params(conn, job_id, {**job["params"], "title": auto})
         kind = SUMMARY_KIND.get(job["type"], "event")
         text, model = summarizer.summarize(kind, stats, posts)
         db.save_summary(conn, job_id, kind, text, stats, model)
