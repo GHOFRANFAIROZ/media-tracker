@@ -17,7 +17,26 @@ from tracker.core import db, labels
 from tracker.ui import texts as T
 from tracker.ui.style import FONT, label_color
 
-e = html.escape
+_MD_CHARS = {c: f"&#{ord(c)};" for c in "\\`*_{}[]()#+-.!|>~"}
+
+
+def e(text):
+    """نص آمن داخل st.markdown: تهريب HTML، ثم تحويل رموز Markdown إلى كيانات
+    (وإلا تتحول أسطر تبدأ بـ «-» إلى قوائم، و«_» داخل الوسوم إلى خط مائل)،
+    وتحويل الأسطر الجديدة إلى <br> بلا فراغات كبيرة."""
+    out = html.escape(str(text or ""))
+    out = "".join(_MD_CHARS.get(ch, ch) for ch in out)
+    lines = [ln.strip() for ln in out.splitlines()]
+    compact = []
+    for ln in lines:  # سطر فارغ واحد على الأكثر بين الفقرات
+        if ln or (compact and compact[-1]):
+            compact.append(ln)
+    return "<br>".join(compact).strip()
+
+
+def link_attr(url):
+    """رابط للسمة href: تهريب HTML فقط (دون تحويل رموز Markdown في الرابط)."""
+    return html.escape(str(url or ""), quote=True)
 
 
 def pct(x):
@@ -147,8 +166,12 @@ def timeline_chart(stats):
     title = T.CHART_TIMELINE_HOUR if tl["granularity"] == "hour" else T.CHART_TIMELINE_DAY
     layout = {**_LAYOUT, "margin": dict(l=10, r=45, t=40, b=10)}
     fig.update_layout(title=title, legend=dict(orientation="h", y=-0.2), **layout)
-    fmt = "%m-%d %H:00" if tl["granularity"] == "hour" else "%Y-%m-%d"
-    fig.update_xaxes(tickformat=fmt, type="date" if tl["granularity"] == "day" else None)
+    if tl["granularity"] == "hour":  # فئات نصية: لا تكرار للتسميات ولا ساعات فارغة مضلِّلة
+        fig.update_xaxes(type="category", tickangle=0,
+                         tickvals=[p["bucket"] for p in pts],
+                         ticktext=[p["bucket"][5:].replace(" ", "<br>") for p in pts])
+    else:
+        fig.update_xaxes(type="date", tickformat="%Y-%m-%d")
     fig.update_yaxes(secondary_y=False, gridcolor="#f1f5f9", rangemode="tozero")
     fig.update_yaxes(secondary_y=True, range=[0, 100], dtick=25, ticksuffix="%",
                      showgrid=False)
@@ -170,7 +193,7 @@ def post_card(post, ign):
                                   f"@{e(post['author_handle'])}"
                                   if post.get("author_handle") and post["platform"] == "x"
                                   else ""] if x)
-    link = (f' · <a href="{e(post["url"])}" target="_blank" rel="noopener">'
+    link = (f' · <a href="{link_attr(post["url"])}" target="_blank" rel="noopener">'
             f'{T.OPEN_ORIGINAL}</a>') if post.get("url", "").startswith("http") else ""
     eng = [f"{post.get('likes') or 0} {T.LIKES}", f"{post.get('reposts') or 0} {T.REPOSTS}",
            f"{post.get('replies_count') or 0} {T.REPLIES}"]

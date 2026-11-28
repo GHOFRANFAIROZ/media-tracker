@@ -112,6 +112,7 @@ def test_x_hashtag_end_to_end_with_replies():
     job = db.get_job(conn, job_id)
     assert job["status"] == "done" and job["source"] == "apify"
     assert job["params"]["apify_usage_usd"] == 0.12
+    assert job["params"]["fetched_posts"] == 24 and job["params"]["count"] == 50
     assert len(db.posts_with_labels(conn, job_id)) == 24
     assert len(db.comments_with_labels(conn, job_id)) == 47
     replies_call = runner.calls[1][1]["searchTerms"]

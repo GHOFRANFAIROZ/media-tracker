@@ -92,8 +92,8 @@ def analyze_job(conn, job_id, classifier, summarizer, top_n=None, per_post=200,
 # ------------------------------------------------------------------ الجلب بنقرة واحدة
 
 MSG_EMPTY = "لم يُرجِع المصدر أي منشور. يُرجى التحقق من الهاشتاج أو الرابط أو الفترة."
-MSG_EMPTY_X = (MSG_EMPTY + " ملاحظة: أداة X في الخطة المجانية لـ Apify محدودة جداً "
-               "(نحو 10 تغريدات، وبدون تشغيل آلي)، وقد تحتاج اشتراكاً مدفوعاً.")
+MSG_EMPTY_X = (MSG_EMPTY + " ملاحظة: الخطة المجانية لـ Apify تجلب نحو 10 تغريدات فقط "
+               "في كل تشغيل، وقد يُرفض التشغيل إن نفد الرصيد.")
 MSG_BAD_URL = "الرابط غير معروف. يُرجى وضع رابط صفحة فيسبوك أو حساب X (أو ‎@اسم_الحساب)."
 MSG_NO_HASHTAG = "يُرجى كتابة الهاشتاج."
 MSG_DATES = "تاريخ البداية بعد تاريخ النهاية."
@@ -241,6 +241,7 @@ def run_fetch_job(conn, settings, spec, runner, classifier, summarizer, refresh=
         db.save_posts(conn, job_id, [p for p in full.posts if p.post_id in keep])
         db.save_comments(conn, job_id, [c for c in full.comments if c.post_id in keep])
         params["apify_usage_usd"] = round(getattr(runner, "last_usage_usd", 0) or 0, 4)
+        params["fetched_posts"] = len(posts)
         db.update_job_params(conn, job_id, params)
     except FetchError as exc:
         db.set_job_status(conn, job_id, "failed", str(exc))
