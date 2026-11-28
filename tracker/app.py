@@ -215,6 +215,10 @@ def show_fetch_result(conn, key):
     if cached:
         st.info(T.CACHED)
     job = db.get_job(conn, job_id)
+    got, wanted = (job or {}).get("params", {}).get("fetched_posts"), (job or {}).get(
+        "params", {}).get("count")
+    if got is not None and wanted and got < wanted:
+        st.info(T.FEWER_THAN_REQUESTED.format(got=got, wanted=wanted))
     if job and job["params"].get("comments_error"):
         st.warning(T.COMMENTS_FAILED.format(err=job["params"]["comments_error"]))
     render_job(conn, job_id, key=key)

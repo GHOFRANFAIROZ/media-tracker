@@ -119,3 +119,11 @@ def test_demo_save_then_open(app, tmp_path, monkeypatch):
     assert not app.exception
     assert any("وضع العرض" in s.value for s in app.success)
     assert T.SUMMARY_TITLE in " ".join(m.value for m in app.markdown)
+
+
+def test_safe_text_blocks_markdown():
+    from tracker.ui.components import e
+    out = e("- سطر يبدأ بشرطة\n\n\n\n#وسم_طويل_جدا <b>x</b>")
+    assert "<b>" not in out and "&lt;b&gt;" in out
+    assert out.count("<br>") == 2  # سطر فارغ واحد على الأكثر بين الفقرات
+    assert "_" not in out and not out.startswith("-")
