@@ -59,7 +59,10 @@
 | `apidojo/tweet-scraper` (هاشتاج) | `searchTerms: ["#وسم كلمات lang:ar"]`, `maxItems` (50 على الأقل), `sort: "Latest"`, `start`, `end` (اليوم التالي لنهاية الفترة لأنها غير مشمولة) |
 | `apidojo/tweet-scraper` (حساب) | `searchTerms: ["from:handle"]`, `maxItems` (50 على الأقل، ثم نعرض العدد المختار) |
 | `apidojo/twitter-scraper-lite` (ردود) | `searchTerms: ["conversation_id:<id>", ...]` لأكثر 5 منشورات تفاعلاً، `sort: "Latest"` |
-| `apify/facebook-posts-scraper` | `startUrls: [{url}]`, `resultsLimit` |
+| `apify/facebook-posts-scraper` | `startUrls: [{url}]` (بلا `?locale=...` وما بعده)، `resultsLimit` |
 | `apify/facebook-comments-scraper` | `startUrls` لروابط أكثر 5 منشورات تفاعلاً، `resultsLimit` لكل منشور، `includeNestedComments: false` |
 
 كل تشغيل يمرّر `max_total_charge_usd = MAX_USD_PER_JOB` إلى المكتبة كسقف كلفة.
+
+## أول تشغيل حقيقي (28 نوفمبر 2026)
+صفحة فيسبوك عامة لجهة إعلامية، 20 منشوراً مع تعليقات أكثر 5 منشورات تفاعلاً: جُلبت المنشورات والتعليقات، ورُبطت التعليقات بمنشوراتها، وصُنّفت دون أخطاء. أسماء حقول فيسبوك المتوقعة أعلاه مطابقة عملياً. أداة X لم تُجرَّب بعد.

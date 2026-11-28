@@ -64,6 +64,8 @@ def run(conn, spec, runner, **kw):
 def test_url_detection():
     assert jobs.page_spec("https://www.facebook.com/SomePage").platform == "facebook"
     assert jobs.page_spec("facebook.com/x").query == "https://facebook.com/x"
+    spec = jobs.page_spec("https://www.facebook.com/ar.euronews?locale=ar_AR")
+    assert spec.query == "https://www.facebook.com/ar.euronews"
     spec = jobs.page_spec("https://x.com/some_acc/status/1")
     assert (spec.platform, spec.query, spec.title) == ("x", "some_acc", "@some_acc")
     assert jobs.page_spec("@acc2").query == "acc2"
@@ -145,6 +147,7 @@ def test_facebook_page_with_comments():
     assert runner.calls[1][1]["resultsLimit"] == SETTINGS.max_comments_per_post
     stats = db.latest_summary(conn, job_id)["stats"]
     assert stats["top_ignition"]["index"] == 0.5
+    assert db.get_job(conn, job_id)["params"]["title"] == "صفحة اختبار"  # اسم الصفحة لا الرابط
 
 
 def test_comment_failure_keeps_posts():

@@ -18,7 +18,8 @@ def is_facebook_url(url):
 
 
 def clean_url(url):
-    url = (url or "").strip()
+    """رابط بلا إضافات المتصفح (مثل ?locale=ar_AR) حتى يتطابق نفس الطلب في نفس اليوم."""
+    url = (url or "").strip().split("?")[0].split("#")[0].rstrip("/")
     return url if url.lower().startswith("http") else "https://" + url
 
 
