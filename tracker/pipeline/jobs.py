@@ -125,7 +125,9 @@ class FetchSpec:
     def params(self):
         out = {k: (v.isoformat() if isinstance(v, date) else v)
                for k, v in asdict(self).items() if k != "extra"}
-        out["title"] = self.title or self.query
+        # صفحة فيسبوك بلا عنوان: يُترك فارغاً ليُوضع اسم الصفحة تلقائياً بعد الجلب
+        default = "" if self.platform == "facebook" and self.type == "page" else self.query
+        out["title"] = self.title or default
         out["signature"] = self.signature()
         return out
 
