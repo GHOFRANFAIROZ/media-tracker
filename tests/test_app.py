@@ -127,3 +127,33 @@ def test_safe_text_blocks_markdown():
     assert "<b>" not in out and "&lt;b&gt;" in out
     assert out.count("<br>") == 2  # سطر فارغ واحد على الأكثر بين الفقرات
     assert "_" not in out and not out.startswith("-")
+
+
+def test_opinion_demo_renders_report(app):
+    app.run()
+    app.sidebar.radio[0].set_value(T.PAGE_OPINION).run()
+    assert not app.exception
+    next(b for b in app.button if b.label == T.OP_DEMO_LOAD).click().run()
+    assert not app.exception
+    assert any(T.OP_SYNTHETIC in w.value for w in app.warning)
+    html = " ".join(m.value for m in app.markdown)
+    assert T.OP_TOPICS in html and T.OP_INSIGHTS in html and "أزمة الكهرباء" in " ".join(
+        s.value for s in app.subheader)
+
+
+def test_opinion_analysis_with_fake_gemini(app, monkeypatch):
+    from test_opinion import FakeGemini
+
+    from tracker.opinion.engine import OpinionEngine
+
+    fake = FakeGemini()
+    monkeypatch.setattr(OpinionEngine, "from_settings", classmethod(
+        lambda cls, s: OpinionEngine("main", "lite", fake.make, sleep=lambda x: None)))
+    app.run()
+    app.sidebar.radio[0].set_value(T.PAGE_OPINION).run()
+    app.text_input(key="op_event").input("أزمة تجريبية").run()
+    app.multiselect(key="op_jobs").select(app.multiselect(key="op_jobs").options[0]).run()
+    assert any("الكلفة التقديرية" in i.value for i in app.info)
+    app.button(key="op_start").click().run()
+    assert not app.exception
+    assert "أزمة تجريبية" in " ".join(s.value for s in app.subheader)
