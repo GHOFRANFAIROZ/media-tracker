@@ -281,6 +281,11 @@ def render_report(conn, report_id):
         st.info(T.OP_SMALL)
     if rep["frame"].get("fallback"):
         st.caption(T.OP_FRAME_FALLBACK)
+    errors = rep["meta"].get("engine_errors") or []
+    if errors and s.get("n_uncertain"):
+        st.error(T.OP_ENGINE_FAILED.format(n=s["n_uncertain"], total=s["n_items"]))
+        with st.expander(T.OP_ENGINE_DETAILS):
+            st.code("\n".join(errors), language=None)
 
     c1, c2 = st.columns(2)
     pdf = report_pdf.build_pdf(rep)

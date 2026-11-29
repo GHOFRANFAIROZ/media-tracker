@@ -155,6 +155,7 @@ class OpinionEngine:
         self.fallback_model = fallback_model
         self.make_generate = make_generate
         self.sleep = sleep
+        self.errors = []  # آخر أسباب الفشل، لتُعرض للمستخدم بدل فشل صامت
 
     @classmethod
     def from_settings(cls, settings, make_generate=None):
@@ -177,6 +178,8 @@ class OpinionEngine:
                 return parse_response(generate(model, prompt)), model
             except Exception as exc:  # أي فشل في الشبكة أو الرد ← المحاولة التالية
                 log.warning("%s failed on %s: %s", what, model, str(exc)[:200])
+                self.errors.append(f"{model}: {type(exc).__name__}: {str(exc)[:240]}")
+                self.errors = self.errors[-5:]
         return None, ""
 
     # ------------------------------------------------------------ 1. الإطار
@@ -274,6 +277,9 @@ def stats_for_prompt(stats):
 def template_brief(event, stats):
     """خلاصة من الأرقام وحدها، تُستخدم إن تعذّر النموذج أو في وضع العرض."""
     n = stats.get("n_relevant", 0)
+    if not n and stats.get("n_items") and stats.get("n_uncertain") == stats.get("n_items"):
+        return Brief("تعذّرت القراءة الآلية لكل النصوص (لم يستجب النموذج)، فلا نتائج يمكن "
+                     "الاعتماد عليها. يُرجى إعادة التحليل لاحقاً.", [], TEMPLATE_MODEL)
     if not n:
         return Brief("لا توجد في العينة آراء ذات صلة بالحدث يمكن قراءتها.", [], TEMPLATE_MODEL)
     sent = {d["key"]: d for d in stats["sentiment"]}
