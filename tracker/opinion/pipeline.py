@@ -102,9 +102,16 @@ def run_opinion(conn, job_ids, event, engine, progress=None):
 # ------------------------------------------------------------------ وضع العرض
 
 
-def demo_path():
-    return Path(os.environ.get("TRACKER_OPINION_DEMO_PATH") or
-                ROOT / "sample_data" / "opinion_demo.json")
+SYNTHETIC_DEMO = ROOT / "sample_data" / "opinion_demo.json"     # مصطنع، في المستودع
+SAVED_DEMO = ROOT / "sample_data" / "opinion_demo_saved.json"    # نتيجة حقيقية، على الجهاز
+
+
+def demo_path(for_save=False):
+    """مسار الحفظ: ملف محلي خارج git. مسار الفتح: المحفوظ إن وُجد، وإلا المصطنع."""
+    env = os.environ.get("TRACKER_OPINION_DEMO_PATH")
+    if env:
+        return Path(env)
+    return SAVED_DEMO if for_save or SAVED_DEMO.exists() else SYNTHETIC_DEMO
 
 
 def export_report(conn, report_id):
@@ -125,7 +132,7 @@ def export_report(conn, report_id):
 
 
 def save_demo(conn, report_id, path=None):
-    path = Path(path or demo_path())
+    path = Path(path or demo_path(for_save=True))
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(export_report(conn, report_id), ensure_ascii=False, indent=1),
                     encoding="utf-8")

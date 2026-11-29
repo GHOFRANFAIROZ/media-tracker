@@ -27,6 +27,7 @@ from tracker.sources.file_import import ImportError_, import_files, read_items  
 from tracker.sources.normalize import normalize_items  # noqa: E402
 from tracker.ui import texts as T  # noqa: E402
 from tracker.ui.components import fmt_date, render_job  # noqa: E402
+from tracker.ui.opinion_view import page_opinion  # noqa: E402
 from tracker.ui.style import CSS  # noqa: E402
 
 SAMPLE_FILE = ROOT / "sample_data" / "sample_x_hashtag.json"
@@ -316,7 +317,8 @@ def page_demo(conn, settings):
 
 
 PAGES = {T.PAGE_UPLOAD: page_upload, T.PAGE_HISTORY: page_history,
-         T.PAGE_HASHTAG: page_hashtag, T.PAGE_PAGE: page_page, T.PAGE_DEMO: page_demo}
+         T.PAGE_HASHTAG: page_hashtag, T.PAGE_PAGE: page_page,
+         T.PAGE_OPINION: page_opinion, T.PAGE_DEMO: page_demo}
 
 
 def main():
