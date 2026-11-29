@@ -308,28 +308,28 @@ def render_report(conn, report_id):
 
     st.markdown(f"#### {T.OP_STANCE}")
     st.plotly_chart(_stacked([("", s["stance"])], ("SUPPORT", "NONE", "OPPOSE"),
-                             vocab.STANCES), use_container_width=True)
+                             vocab.STANCES), width="stretch")
     if s.get("by_kind"):
         st.markdown(f"#### {T.OP_BY_KIND}")
         st.plotly_chart(_stacked(list(s["by_kind"].items()),
                                  ("POSITIVE", "NEUTRAL", "NEGATIVE"), vocab.SENTIMENTS),
-                        use_container_width=True)
+                        width="stretch")
 
     st.markdown(f"#### {T.OP_TOPICS}")
     topics = pd.DataFrame([{**t, "pct": pct(t["pct"])} for t in s["topics"]],
                           columns=list(T.OP_TOPIC_COLS)).rename(columns=T.OP_TOPIC_COLS)
-    st.dataframe(topics, hide_index=True, use_container_width=True)
+    st.dataframe(topics, hide_index=True, width="stretch")
 
     st.markdown(f"#### {T.OP_DEMANDS}")
     if s["demands"]:
         st.caption(T.OP_DEMAND_SHARE.format(pct=pct(s["demand_share"])))
-        st.plotly_chart(_bar(s["demands"]), use_container_width=True)
+        st.plotly_chart(_bar(s["demands"]), width="stretch")
     else:
         st.caption(T.OP_NO_DEMANDS)
 
     if len(s.get("timeline") or []) > 1:
         st.markdown(f"#### {T.OP_TIMELINE}")
-        st.plotly_chart(_timeline(s["timeline"]), use_container_width=True)
+        st.plotly_chart(_timeline(s["timeline"]), width="stretch")
 
     if s.get("examples"):
         st.markdown(f"#### {T.OP_EXAMPLES}")

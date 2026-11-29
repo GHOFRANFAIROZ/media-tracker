@@ -180,8 +180,8 @@ def timeline_chart(stats):
 
 def charts(stats):
     c1, c2 = st.columns(2)
-    c1.plotly_chart(labels_chart(stats), use_container_width=True)
-    c2.plotly_chart(timeline_chart(stats), use_container_width=True)
+    c1.plotly_chart(labels_chart(stats), width="stretch")
+    c2.plotly_chart(timeline_chart(stats), width="stretch")
 
 
 # ------------------------------------------------------------------ المنشورات
