@@ -12,7 +12,7 @@ from pathlib import Path
 from tracker.core import db
 from tracker.opinion import metrics, store
 from tracker.opinion.engine import (
-    BATCH_SIZE, DISCOVER_SAMPLE, Brief, Frame, Opinion, template_brief,
+    BATCH_SIZE, DISCOVER_SAMPLE, Brief, Frame, Opinion, context_text, template_brief,
 )
 from tracker.pipeline.cost import GEMINI_IN_PER_M, GEMINI_OUT_PER_M
 
@@ -72,8 +72,12 @@ def source_meta(conn, job_ids):
     return {"titles": titles, "platforms": sorted(platforms)}
 
 
-def run_opinion(conn, job_ids, event, engine, progress=None):
-    """يرجع رقم التقرير. progress(stage, done, total) اختياري."""
+def run_opinion(conn, job_ids, event, engine, progress=None, scope=None):
+    """يرجع رقم التقرير. progress(stage, done, total) اختياري.
+
+    scope: {"country", "region", "group", "keywords"} اختياري، يُعطى للنموذج سياقاً
+    ويُكتب في رأس الورقة.
+    """
     event = " ".join((event or "").split())
     if not event:
         raise OpinionError("يُرجى كتابة اسم الحدث.")
@@ -83,17 +87,20 @@ def run_opinion(conn, job_ids, event, engine, progress=None):
     if not items:
         raise OpinionError("لا توجد نصوص في النتائج المختارة.")
     say = progress or (lambda *a: None)
+    scope = {k: v for k, v in (scope or {}).items() if v}
+    context = context_text(scope.get("country"), scope.get("region"), scope.get("group"))
 
     say("frame", 0, 1)
-    frame = engine.discover(event, [i["text"] for i in items])
+    frame = engine.discover(event, [i["text"] for i in items], context=context)
     opinions = engine.extract(event, frame,
                               [(i["key"], i["text"], i["item_type"]) for i in items],
-                              progress=lambda d, t: say("extract", d, t))
+                              progress=lambda d, t: say("extract", d, t), context=context)
     say("brief", 0, 1)
     stats = metrics.compute(rows_for_metrics(items, opinions))
-    brief = engine.brief(event, stats)
+    brief = engine.brief(event, stats, context=context)
     meta = source_meta(conn, job_ids)
     meta["capped"] = len(items) >= MAX_ITEMS
+    meta["scope"] = scope
     return store.save_report(
         conn, event, job_ids, frame, stats, brief,
         [(i["item_type"], i["row_id"], o) for i, o in zip(items, opinions)], meta=meta)
@@ -126,6 +133,7 @@ def export_report(conn, report_id):
             "sources": rep["meta"].get("titles", []),
             "platforms": rep["meta"].get("platforms", []),
             "synthetic": bool(rep["meta"].get("synthetic")),
+            "scope": rep["meta"].get("scope") or {},
             "brief": {"overview_ar": rep["overview_ar"], "insights_ar": rep["insights"],
                       "model": rep["brief_model"]},
             "items": [{k: r.get(k) for k in keys} for r in rows]}
@@ -172,6 +180,7 @@ def load_demo(conn, path=None, data=None):
                   list(data.get("frame", {}).get("demands", [])), "عرض")
     meta = {"demo_hash": digest, "titles": data.get("sources", []),
             "platforms": data.get("platforms", []), "synthetic": bool(data.get("synthetic")),
+            "scope": data.get("scope") or {},
             "demo_texts": [{"text": i.get("text"), "created_at": i.get("created_at"),
                             "platform": i.get("platform")} for i in items]}
     return store.save_report(conn, data["event"], [], frame, stats, brief,

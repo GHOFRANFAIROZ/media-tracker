@@ -74,6 +74,17 @@ def _clean(text, limit=MAX_TEXT_CHARS):
     return (text or "").replace("<DATA>", "").replace("</DATA>", "")[:limit]
 
 
+def context_text(country="", region="", group=""):
+    """سطر السياق للنموذج: النطاق الجغرافي والفئة المعنية (فارغ إن لم يُحدَّدا)."""
+    place = "، ".join(x for x in (_clean(country, 60).strip(), _clean(region, 60).strip()) if x)
+    parts = []
+    if place:
+        parts.append(f"النطاق: {place}.")
+    if (group or "").strip():
+        parts.append(f"الفئة المعنية: {_clean(group, 60).strip()}.")
+    return " ".join(parts)
+
+
 def _fill(name, **values):
     out = (PROMPTS / name).read_text(encoding="utf-8")
     for k, v in values.items():
@@ -170,10 +181,10 @@ class OpinionEngine:
 
     # ------------------------------------------------------------ 1. الإطار
 
-    def discover(self, event, texts):
+    def discover(self, event, texts, context=""):
         sample = [_clean(t, 300) for t in texts if (t or "").strip()][:DISCOVER_SAMPLE]
         if sample:
-            prompt = _fill("discover.txt", event=_clean(event, 120),
+            prompt = _fill("discover.txt", event=_clean(event, 120), context=context,
                            max_topics=vocab.MAX_TOPICS, max_demands=vocab.MAX_DEMANDS,
                            items_json=json.dumps(sample, ensure_ascii=False, indent=0))
             entries, model = self._ask(self.make_generate(DISCOVER_SCHEMA, 0.2), prompt,
@@ -189,7 +200,7 @@ class OpinionEngine:
 
     # ------------------------------------------------------------ 2. الاستخراج
 
-    def extract(self, event, frame, items, progress=None):
+    def extract(self, event, frame, items, progress=None, context=""):
         """items: قائمة (id, text, kind). يرجع Opinion لكل عنصر بنفس الترتيب."""
         generate = self.make_generate(extract_schema(frame.topics, frame.demands), 0.1)
         items = [(str(i), t, k) for i, t, k in items]
@@ -204,7 +215,7 @@ class OpinionEngine:
                 kinds = {k for _, _, k in todo}
                 kind = KIND_AR[kinds.pop()] if len(kinds) == 1 else KIND_AR["mixed"]
                 prompt = _fill(
-                    "extract.txt", event=_clean(event, 120), kind=kind,
+                    "extract.txt", event=_clean(event, 120), kind=kind, context=context,
                     topics=json.dumps(topic_choices(frame.topics), ensure_ascii=False),
                     demands=json.dumps(demand_choices(frame.demands), ensure_ascii=False),
                     other=vocab.OTHER, no_demand=vocab.NO_DEMAND,
@@ -221,10 +232,10 @@ class OpinionEngine:
 
     # ------------------------------------------------------------ 3. الصياغة
 
-    def brief(self, event, stats):
+    def brief(self, event, stats, context=""):
         if not stats.get("n_relevant"):
             return template_brief(event, stats)
-        prompt = _fill("brief.txt", event=_clean(event, 120),
+        prompt = _fill("brief.txt", event=_clean(event, 120), context=context,
                        stats_json=json.dumps(stats_for_prompt(stats), ensure_ascii=False))
         entries, model = self._ask(self.make_generate(BRIEF_SCHEMA, 0.3), prompt, "brief")
         if entries:

@@ -322,7 +322,14 @@ def _header(sh, report):
     when = (f"من {fmt_day(per['start'])} إلى {fmt_day(per['end'])}"
             if per.get("start") else "غير محددة")
     sh.text(f"الفترة: {when}    ·    المصدر: {platforms}", 8.5, color=MUTED)
-    titles = "، ".join(meta.get("titles", [])[:3])
+    scope = meta.get("scope") or {}
+    place = "، ".join(x for x in (scope.get("country"), scope.get("region")) if x)
+    bits = [f"النطاق: {place}" if place else "",
+            f"الفئة المعنية: {scope['group']}" if scope.get("group") else "",
+            f"كلمات البحث: {scope['keywords']}" if scope.get("keywords") else ""]
+    if any(bits):
+        sh.para("    ·    ".join(b for b in bits if b), 8, color=MUTED, leading=14)
+    titles = "، ".join(t for t in meta.get("titles", [])[:3] if t != report["event"])
     if titles:
         sh.para(f"ما جُمع: {titles}", 8, color=MUTED, leading=14)
     sh.y -= 15

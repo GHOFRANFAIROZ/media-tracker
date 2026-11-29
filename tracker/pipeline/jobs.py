@@ -188,7 +188,9 @@ def find_cached_job(conn, signature, today=None):
 def _fetch_posts(spec, runner):
     if spec.platform == "facebook":
         return runner.run(fb.POSTS_ACTOR, fb.posts_input(spec.query, spec.count), spec.count)
-    if spec.type == "hashtag":
+    if spec.extra.get("search"):  # بحث بكلمات (آراء الجمهور)، لا هاشتاج
+        run_input = xs.search_input(spec.query, spec.date_from, spec.date_to, spec.count)
+    elif spec.type == "hashtag":
         run_input = xs.hashtag_input(spec.query, spec.keywords, spec.date_from, spec.date_to,
                                      spec.count)
     else:
@@ -210,7 +212,11 @@ def _fetch_comments(spec, runner, top_posts, per_post):
 
 def run_fetch_job(conn, settings, spec, runner, classifier, summarizer, refresh=False,
                   progress=None):
-    """يرجع (job_id, من_الذاكرة؟). يرفع FetchError برسالة عربية عند الفشل."""
+    """يرجع (job_id, من_الذاكرة؟). يرفع FetchError برسالة عربية عند الفشل.
+
+    classifier = None: جلب وحفظ فقط بلا تصنيف الضرر (تبقى المهمة «بانتظار البدء»،
+    ويمكن إكمال تحليلها لاحقاً من «النتائج السابقة»).
+    """
     est = estimate(spec, settings)
     if est["total"] > settings.max_usd_per_job:
         raise FetchError(MSG_TOO_COSTLY.format(usd=est["total"], cap=settings.max_usd_per_job))
@@ -262,6 +268,9 @@ def run_fetch_job(conn, settings, spec, runner, classifier, summarizer, refresh=
         raise FetchError("تعذّر إكمال الجلب، يُرجى المحاولة لاحقاً أو استخدام رفع الملف.") \
             from exc
 
+    if classifier is None:
+        db.set_job_status(conn, job_id, "pending")
+        return job_id, False
     analyze_job(conn, job_id, classifier, summarizer,
                 top_n=top_n, per_post=per_post, progress=progress)
     return job_id, False
