@@ -101,6 +101,7 @@ def run_opinion(conn, job_ids, event, engine, progress=None, scope=None):
     meta = source_meta(conn, job_ids)
     meta["capped"] = len(items) >= MAX_ITEMS
     meta["scope"] = scope
+    meta["engine_errors"] = list(getattr(engine, "errors", []))[-3:]
     return store.save_report(
         conn, event, job_ids, frame, stats, brief,
         [(i["item_type"], i["row_id"], o) for i, o in zip(items, opinions)], meta=meta)

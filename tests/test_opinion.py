@@ -263,3 +263,13 @@ def test_shape_keeps_numbers_and_dates_readable():
     assert report_pdf.fmt_day("2026-11-20T10:00:00") == "2026/11/20"
     assert "2026/11/20" in report_pdf.shape("من 2026/11/20")
     assert "62%" in report_pdf.shape("سلبي 62%")
+
+
+def test_engine_failure_is_recorded_and_explained(conn_job):
+    conn, job_id = conn_job
+    fake = FakeGemini(fail=10_000)
+    rid = pipeline.run_opinion(conn, [job_id], "حدث", engine(fake))
+    rep = store.get_report(conn, rid)
+    assert rep["stats"]["n_uncertain"] == rep["stats"]["n_items"] > 0
+    assert rep["meta"]["engine_errors"] and "RuntimeError: 503" in rep["meta"]["engine_errors"][0]
+    assert "تعذّرت القراءة الآلية" in rep["overview_ar"]

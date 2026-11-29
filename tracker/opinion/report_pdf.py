@@ -197,6 +197,33 @@ class Sheet:
                                  color=HexColor("#ffffff"), bold=True)
             x_right -= w
 
+    def donut(self, title, parts, r=40):
+        """رسم دائري (حلقة) بالنِّسب، وبجانبه شرح: parts = (الاسم، العدد، الحصة، اللون)."""
+        h = 2 * r + 18
+        self.need(h + 6)
+        self.y -= h
+        cx, cy = MARGIN + r + 30, self.y + r + 6
+        start = 90.0
+        total = sum(p[2] for p in parts) or 1
+        for _, _, share, color in parts:
+            extent = -360.0 * share / total
+            if share > 0:
+                self.c.setFillColor(color)
+                self.c.wedge(cx - r, cy - r, cx + r, cy + r, start, extent, stroke=0, fill=1)
+            start += extent
+        self.c.setFillColor(HexColor("#ffffff"))
+        self.c.circle(cx, cy, r * 0.55, stroke=0, fill=1)
+        self.text_center(title, cx, cy - 3, size=7, color=MUTED)
+        x = RIGHT
+        self.text(title, 10, bold=True, right=x, y=self.y + h - 16)
+        for n, (name, count, share, color) in enumerate(parts):
+            y = self.y + h - 38 - n * 20
+            self.c.setFillColor(color)
+            self.c.rect(x - 10, y, 10, 10, stroke=0, fill=1)
+            self.text(f"{name}: {pct(share)}", 10, bold=True, right=x - 16, y=y + 1)
+            self.text(f"({count} رأياً)", 8, color=MUTED,
+                      right=x - 24 - width_of(f"{name}: {pct(share)}", 10, True), y=y + 1)
+
     def legend(self, entries):
         self.need(14)
         self.y -= 13
@@ -348,7 +375,10 @@ def _indicators(sh, s):
               ("محايد", pct(sent["NEUTRAL"]["pct"]), sub, COLORS["NEUTRAL"]),
               ("حجم العينة", str(n), "عينة صغيرة: مؤشر أولي" if s["small_sample"]
                else "رأياً ذا صلة", BRAND)])
-    sh.gap(6)
+    sh.gap(4)
+    sh.donut("الاتجاه العام", [(vocab.SENTIMENTS[k], sent[k]["count"], sent[k]["pct"], COLORS[k])
+                               for k in ("POSITIVE", "NEGATIVE", "NEUTRAL")])
+    sh.gap(4)
     stance = {d["key"]: d for d in s["stance"]}
     sh.stacked_bar("الموقف من طريقة التعامل",
                    [(stance[k]["pct"], STANCE_COLORS[k], pct(stance[k]["pct"]))
