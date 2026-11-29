@@ -224,6 +224,23 @@ def show_fetch_result(conn, key):
     render_job(conn, job_id, key=key)
 
 
+def comment_controls(settings, key):
+    """خانة التعليقات، ومعها عدد المنشورات وعدد التعليقات لكل منشور."""
+    with_comments = st.checkbox(T.WITH_COMMENTS, value=True, key=f"{key}_wc")
+    top_n = per_post = None
+    if with_comments:
+        st.caption(T.COMMENTS_HELP)
+        c1, c2 = st.columns(2)
+        tops = sorted({3, 5, 10, 20, settings.top_posts_for_comments})
+        pers = sorted({5, 10, 20, 30, 50, 100, 200, settings.max_comments_per_post})
+        top_n = c1.selectbox(T.TOP_N_FIELD, tops,
+                             index=tops.index(settings.top_posts_for_comments), key=f"{key}_top")
+        per_post = c2.selectbox(T.PER_POST_FIELD, pers,
+                                index=pers.index(settings.max_comments_per_post),
+                                key=f"{key}_per")
+    return with_comments, top_n, per_post
+
+
 def page_hashtag(conn, settings):
     st.caption(T.HASHTAG_HELP)
     st.caption(T.X_FREE_NOTE + " " + T.FB_HASHTAG_NOTE)
@@ -235,13 +252,13 @@ def page_hashtag(conn, settings):
     d_to = c2.date_input(T.DATE_TO, value=today, max_value=today)
     count = c1.selectbox(T.COUNT_FIELD, [50, 100, 200, 500])
     title = c2.text_input(T.JOB_TITLE, help=T.JOB_TITLE_HELP)
-    with_comments = st.checkbox(T.WITH_COMMENTS.format(n=settings.top_posts_for_comments),
-                                value=True)
+    with_comments, top_n, per_post = comment_controls(settings, "hashtag")
     refresh = st.checkbox(T.REFRESH)
     spec, problem = None, None
     if tag.strip():
         try:
-            spec = jobs.hashtag_spec(tag, keywords, d_from, d_to, count, with_comments, title)
+            spec = jobs.hashtag_spec(tag, keywords, d_from, d_to, count, with_comments, title,
+                                     top_n, per_post)
         except FetchError as exc:
             problem = str(exc)
     if problem:
@@ -259,13 +276,12 @@ def page_page(conn, settings):
     c1, c2 = st.columns(2)
     count = c1.selectbox(T.COUNT_FIELD, [20, 50])
     title = c2.text_input(T.JOB_TITLE, help=T.JOB_TITLE_HELP)
-    with_comments = st.checkbox(T.WITH_COMMENTS.format(n=settings.top_posts_for_comments),
-                                value=True)
+    with_comments, top_n, per_post = comment_controls(settings, "page")
     refresh = st.checkbox(T.REFRESH)
     spec = None
     if url.strip():
         try:
-            spec = jobs.page_spec(url, count, with_comments, title)
+            spec = jobs.page_spec(url, count, with_comments, title, top_n, per_post)
             st.caption(T.DETECTED.format(platform=T.PLATFORM_NAMES[spec.platform]))
             if spec.platform == "x":
                 st.caption(T.X_FREE_NOTE)

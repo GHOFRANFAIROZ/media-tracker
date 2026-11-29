@@ -234,3 +234,14 @@ def test_friendly_errors():
     assert friendly_error(UnauthorizedError("x")) == MSG_BAD_TOKEN
     assert friendly_error(RuntimeError("Insufficient credit")) == MSG_PLAN
     assert friendly_error(RuntimeError("timeout")) == MSG_GENERIC
+
+
+def test_user_chosen_comment_limits():
+    conn = db.connect(":memory:")
+    runner = FakeRunner({fb.POSTS_ACTOR: FB_POSTS, fb.COMMENTS_ACTOR: FB_COMMENTS})
+    spec = jobs.page_spec("https://facebook.com/page", with_comments=True, top_n=3, per_post=5)
+    assert jobs.estimate(spec, SETTINGS)["apify"] == estimate_apify_usd("facebook", 20, True, 3, 5)
+    run(conn, spec, runner)
+    ri = runner.calls[1][1]
+    assert len(ri["startUrls"]) == 3 and ri["resultsLimit"] == 5
+    assert spec.signature() != jobs.page_spec("https://facebook.com/page").signature()
