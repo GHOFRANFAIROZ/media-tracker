@@ -24,6 +24,8 @@ DISCOVER_SAMPLE = 150
 MAX_TEXT_CHARS = 1200
 KIND_AR = {"post": "منشورات", "comment": "تعليقات", "mixed": "منشورات وتعليقات"}
 TEMPLATE_MODEL = "قالب آلي"
+LEAN_PHRASE = {"يغلب السلبي": "ويغلب عليه الاستياء", "يغلب الإيجابي": "ويغلب عليه الرضا",
+               "يغلب الحياد": "ويغلب عليه الطابع المحايد", "متوازن": "وتتوازن فيه الآراء"}
 
 DISCOVER_SCHEMA = {
     "type": "OBJECT",
@@ -270,7 +272,8 @@ def template_brief(event, stats):
              "محايد."]
     if topics:
         parts.append(f"المحور الأكثر تكراراً «{topics[0]['name']}» "
-                     f"({_p(topics[0]['pct'])})، ويغلب عليه: {topics[0]['lean']}.")
+                     f"({_p(topics[0]['pct'])})، {LEAN_PHRASE.get(topics[0]['lean'], '')}."
+                     .replace("، .", "."))
     if stats["small_sample"]:
         parts.append("العينة صغيرة، فالنِّسب مؤشر أولي فقط.")
     insights = []

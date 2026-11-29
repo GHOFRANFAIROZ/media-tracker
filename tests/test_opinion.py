@@ -231,3 +231,35 @@ def test_estimate_grows_with_items():
 def test_template_brief_on_empty():
     b = template_brief("حدث", metrics.compute([]))
     assert b.insights == [] and "لا توجد" in b.overview
+
+
+# ------------------------------------------------------------------ ورقة PDF
+
+
+def test_pdf_from_demo_has_two_pages_or_less():
+    from tracker.opinion import report_pdf
+
+    conn = db.connect(":memory:")
+    rep = store.get_report(conn, pipeline.load_demo(conn))
+    data = report_pdf.build_pdf(rep)
+    pages = int(re.search(rb"/Count (\d+)", data).group(1))
+    assert data.startswith(b"%PDF") and 1 <= pages <= 2
+    assert report_pdf.file_name(rep).endswith(".pdf")
+
+
+def test_pdf_handles_empty_report():
+    from tracker.opinion import report_pdf
+
+    conn = db.connect(":memory:")
+    job_id = db.create_job(conn, Job(type="page", platform="facebook"))
+    db.save_posts(conn, job_id, [Post("facebook", "p1", "إعلان: عرض خاص")])
+    rid = pipeline.run_opinion(conn, [job_id], "حدث", engine(FakeGemini()))
+    assert report_pdf.build_pdf(store.get_report(conn, rid)).startswith(b"%PDF")
+
+
+def test_shape_keeps_numbers_and_dates_readable():
+    from tracker.opinion import report_pdf
+
+    assert report_pdf.fmt_day("2026-11-20T10:00:00") == "2026/11/20"
+    assert "2026/11/20" in report_pdf.shape("من 2026/11/20")
+    assert "62%" in report_pdf.shape("سلبي 62%")
