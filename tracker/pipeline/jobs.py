@@ -113,6 +113,8 @@ class FetchSpec:
     date_to: object = None
     count: int = 50
     with_comments: bool = True
+    top_n: int = None               # عدد المنشورات التي تُجلب تعليقاتها (None = من الإعدادات)
+    per_post: int = None            # عدد التعليقات لكل منشور (None = من الإعدادات)
     title: str = ""
     extra: dict = field(default_factory=dict)
 
@@ -132,21 +134,22 @@ class FetchSpec:
         return out
 
 
-def page_spec(url, count=20, with_comments=True, title=""):
+def page_spec(url, count=20, with_comments=True, title="", top_n=None, per_post=None):
     """يكتشف المنصة من الرابط."""
     url = (url or "").strip()
     if fb.is_facebook_url(url):
         return FetchSpec("page", "facebook", fb.clean_url(url), count=count,
-                         with_comments=with_comments, title=title)
+                         with_comments=with_comments, top_n=top_n, per_post=per_post,
+                         title=title)
     handle = xs.handle_from_url(url)
     if handle:
         return FetchSpec("page", "x", handle, count=count, with_comments=with_comments,
-                         title=title or "@" + handle)
+                         top_n=top_n, per_post=per_post, title=title or "@" + handle)
     raise FetchError(MSG_BAD_URL)
 
 
 def hashtag_spec(hashtag, keywords="", date_from=None, date_to=None, count=50,
-                 with_comments=True, title=""):
+                 with_comments=True, title="", top_n=None, per_post=None):
     tag = xs.normalize_hashtag(hashtag)
     if not tag:
         raise FetchError(MSG_NO_HASHTAG)
@@ -154,12 +157,19 @@ def hashtag_spec(hashtag, keywords="", date_from=None, date_to=None, count=50,
         raise FetchError(MSG_DATES)
     return FetchSpec("hashtag", "x", tag, keywords=keywords, date_from=date_from,
                      date_to=date_to, count=count, with_comments=with_comments,
+                     top_n=top_n, per_post=per_post,
                      title=title or tag)
 
 
+def comment_limits(spec, settings):
+    """(عدد المنشورات، عدد التعليقات لكل منشور): اختيار المستخدم، وإلا من ‎.env‎."""
+    return (spec.top_n or settings.top_posts_for_comments,
+            spec.per_post or settings.max_comments_per_post)
+
+
 def estimate(spec, settings):
-    return estimate_job_usd(spec.platform, spec.count, spec.with_comments,
-                            settings.top_posts_for_comments, settings.max_comments_per_post)
+    top_n, per_post = comment_limits(spec, settings)
+    return estimate_job_usd(spec.platform, spec.count, spec.with_comments, top_n, per_post)
 
 
 def find_cached_job(conn, signature, today=None):
@@ -214,6 +224,7 @@ def run_fetch_job(conn, settings, spec, runner, classifier, summarizer, refresh=
               status="running", est_cost_usd=est["total"])
     job_id = db.create_job(conn, job)
     say = progress or (lambda *a: None)
+    top_n, per_post = comment_limits(spec, settings)
     try:
         say("fetch_posts", 0, 1)
         items = _fetch_posts(spec, runner)
@@ -227,12 +238,11 @@ def run_fetch_job(conn, settings, spec, runner, classifier, summarizer, refresh=
         comment_items = []
         if spec.with_comments:
             top = sorted((p for p in posts if p.replies_count), key=lambda p: p.engagement,
-                         reverse=True)[:settings.top_posts_for_comments]
+                         reverse=True)[:top_n]
             if top:
                 say("fetch_comments", 0, 1)
                 try:
-                    comment_items = _fetch_comments(spec, runner, top,
-                                                    settings.max_comments_per_post)
+                    comment_items = _fetch_comments(spec, runner, top, per_post)
                 except FetchError as exc:  # التعليقات إضافة: نكمل بدونها ونسجّل السبب
                     params["comments_error"] = str(exc)
         keep = {p.post_id for p in posts}
@@ -253,6 +263,5 @@ def run_fetch_job(conn, settings, spec, runner, classifier, summarizer, refresh=
             from exc
 
     analyze_job(conn, job_id, classifier, summarizer,
-                top_n=settings.top_posts_for_comments,
-                per_post=settings.max_comments_per_post, progress=progress)
+                top_n=top_n, per_post=per_post, progress=progress)
     return job_id, False
