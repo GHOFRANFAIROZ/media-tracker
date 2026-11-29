@@ -151,9 +151,30 @@ def test_opinion_analysis_with_fake_gemini(app, monkeypatch):
         lambda cls, s: OpinionEngine("main", "lite", fake.make, sleep=lambda x: None)))
     app.run()
     app.sidebar.radio[0].set_value(T.PAGE_OPINION).run()
+    app.radio(key="op_mode").set_value(T.OP_MODE_SAVED).run()
     app.text_input(key="op_event").input("أزمة تجريبية").run()
     app.multiselect(key="op_jobs").select(app.multiselect(key="op_jobs").options[0]).run()
     assert any("الكلفة التقديرية" in i.value for i in app.info)
     app.button(key="op_start").click().run()
     assert not app.exception
     assert "أزمة تجريبية" in " ".join(s.value for s in app.subheader)
+
+
+def test_opinion_topic_x_one_click(fetch_app, monkeypatch):
+    from test_opinion import FakeGemini
+
+    from tracker.opinion.engine import OpinionEngine
+
+    fake = FakeGemini()
+    monkeypatch.setattr(OpinionEngine, "from_settings", classmethod(
+        lambda cls, s: OpinionEngine("main", "lite", fake.make, sleep=lambda x: None)))
+    at = fetch_app
+    at.run()
+    at.sidebar.radio[0].set_value(T.PAGE_OPINION).run()
+    assert at.radio(key="op_mode").value == T.OP_MODE_TOPIC
+    at.text_input(key="tp_event").input("مشكلة المياه").run()
+    at.text_input(key="tp_words").input("انقطاع المياه").run()
+    assert any("الكلفة التقديرية" in i.value for i in at.info)
+    at.button(key="tp_start").click().run()
+    assert not at.exception
+    assert "مشكلة المياه" in " ".join(s.value for s in at.subheader)

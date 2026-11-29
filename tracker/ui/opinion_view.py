@@ -1,6 +1,7 @@
 # tracker/ui/opinion_view.py
 """صفحة «آراء الجمهور»: تحليل جديد من نتائج الجلب، وعرض التقرير، وتنزيل ورقة PDF."""
 import json
+from datetime import date, timedelta
 
 import pandas as pd
 import plotly.graph_objects as go
@@ -8,8 +9,11 @@ import streamlit as st
 
 from tracker.analysis.classifier import ClassifierError
 from tracker.core import db
-from tracker.opinion import pipeline, report_pdf, store, vocab
+from tracker.opinion import pipeline, report_pdf, store, topic, vocab
 from tracker.opinion.engine import TEMPLATE_MODEL, OpinionEngine
+from tracker.pipeline import jobs
+from tracker.sources import apify_runner
+from tracker.sources.base import FetchError
 from tracker.ui import texts as T
 from tracker.ui.components import _card, e, fmt_date, pct
 from tracker.ui.style import FONT
@@ -39,16 +43,139 @@ def engine(settings):
 # ------------------------------------------------------------------ تحليل جديد
 
 
-def new_analysis(conn, settings):
-    st.markdown(f"#### {T.OP_NEW}")
-    jobs = [j for j in db.list_jobs(conn) if j["status"] == "done"]
-    if not jobs:
+def _progress(bar):
+    def progress(stage, done, total):
+        if stage == "fetch_posts":
+            bar.progress(0.03, text=T.STAGE_FETCH_POSTS)
+        elif stage == "fetch_comments":
+            bar.progress(0.08, text=T.STAGE_FETCH_COMMENTS)
+        elif stage == "frame":
+            bar.progress(0.1, text=T.OP_STAGE_FRAME)
+        elif stage == "brief":
+            bar.progress(1.0, text=T.OP_STAGE_BRIEF)
+        elif stage == "extract":
+            bar.progress(min(1.0, done / max(total, 1)),
+                         text=T.OP_STAGE_EXTRACT.format(done=done, total=total))
+    return progress
+
+
+def _run(label, fn):
+    """يشغّل fn(progress) داخل مربع حالة. يرجع ناتجها، أو None عند الفشل."""
+    with st.status(label, expanded=True) as status:
+        bar = st.progress(0.0, text=label)
+        try:
+            out = fn(_progress(bar))
+        except (pipeline.OpinionError, FetchError) as exc:
+            bar.empty()
+            status.update(label=str(exc), state="error")
+            return None
+        except Exception as exc:  # تُعرض رسالة عربية بدل تفاصيل تقنية
+            bar.empty()
+            status.update(label=T.FAILED.format(err=str(exc)[:200]), state="error")
+            return None
+        bar.empty()
+        status.update(label=T.OP_DONE, state="complete", expanded=False)
+    return out
+
+
+def comment_choices(settings, key):
+    with_comments = st.checkbox(T.WITH_COMMENTS, value=True, key=f"{key}_wc")
+    top_n = per_post = None
+    if with_comments:
+        c1, c2 = st.columns(2)
+        tops = sorted({3, 5, 10, 20, settings.top_posts_for_comments})
+        pers = sorted({5, 10, 20, 30, 50, 100, 200, settings.max_comments_per_post})
+        top_n = c1.selectbox(T.TOP_N_FIELD, tops,
+                             index=tops.index(settings.top_posts_for_comments), key=f"{key}_top")
+        per_post = c2.selectbox(T.PER_POST_FIELD, pers,
+                                index=pers.index(settings.max_comments_per_post),
+                                key=f"{key}_per")
+    return with_comments, top_n, per_post
+
+
+def topic_analysis(conn, settings):
+    """موضوع جديد: الكلمات والنطاق والفترة، ثم جلب وقراءة آراء بزر واحد."""
+    st.caption(T.OP_TOPIC_HELP)
+    event = st.text_input(T.OP_EVENT, placeholder=T.OP_EVENT_PH2, key="tp_event")
+    platform = T.OP_PLATFORMS[st.selectbox(T.OP_PLATFORM, list(T.OP_PLATFORMS),
+                                           key="tp_platform")]
+    words, pages, require_place = "", [], False
+    if platform == "x":
+        words = st.text_input(T.OP_WORDS, placeholder=T.OP_WORDS_PH, help=T.OP_WORDS_HELP,
+                              key="tp_words")
+        st.caption(T.X_FREE_NOTE)
+    else:
+        pages = topic.parse_pages(st.text_area(T.OP_PAGES, placeholder=T.OP_PAGES_PH,
+                                               help=T.OP_PAGES_HELP, key="tp_pages"))
+    c1, c2, c3 = st.columns(3)
+    country = c1.text_input(T.OP_COUNTRY, value="سوريا", key="tp_country")
+    region = c2.text_input(T.OP_REGION, placeholder=T.OP_REGION_PH, key="tp_region")
+    group = c3.text_input(T.OP_GROUP, placeholder=T.OP_GROUP_PH, help=T.OP_GROUP_HELP,
+                          key="tp_group")
+    if platform == "x":
+        require_place = st.checkbox(T.OP_REQUIRE_PLACE, help=T.OP_REQUIRE_PLACE_HELP,
+                                    key="tp_place")
+        today = date.today()
+        c1, c2, c3 = st.columns(3)
+        d_from = c1.date_input(T.DATE_FROM, value=today - timedelta(days=7), max_value=today,
+                               key="tp_from")
+        d_to = c2.date_input(T.DATE_TO, value=today, max_value=today, key="tp_to")
+        count = c3.selectbox(T.COUNT_FIELD, [50, 100, 200, 500], key="tp_count")
+    else:
+        d_from = d_to = None
+        count = topic.FB_POSTS_PER_PAGE
+        st.caption(T.OP_FB_NOTE.format(n=topic.FB_POSTS_PER_PAGE, max=topic.MAX_FB_PAGES))
+    with_comments, top_n, per_post = comment_choices(settings, "tp")
+
+    spec = topic.TopicSpec(event=event, platform=platform, words=words, pages=pages,
+                           country=country, region=region, group=group,
+                           require_place=require_place, date_from=d_from, date_to=d_to,
+                           count=count, with_comments=with_comments, top_n=top_n,
+                           per_post=per_post)
+    allowed = False
+    if not settings.apify_token:
+        st.warning(T.NO_APIFY)
+    elif event.strip() and (words.strip() or pages):
+        try:
+            est = topic.estimate(spec, settings)
+            st.info(T.EST_FETCH.format(**est))
+            st.caption(T.CAP_NOTE.format(cap=settings.max_usd_per_job))
+            allowed = est["total"] <= settings.max_usd_per_job
+            if not allowed:
+                st.error(jobs.MSG_TOO_COSTLY.format(usd=est["total"],
+                                                    cap=settings.max_usd_per_job))
+        except FetchError as exc:
+            st.error(str(exc))
+    if not st.button(T.OP_TOPIC_START, type="primary", disabled=not allowed, key="tp_start"):
+        return
+    eng = engine(settings)
+    if eng is None:
+        st.error(T.NO_KEY)
+        return
+    runner = apify_runner.ApifyRunner(settings.apify_token, max_usd=settings.max_usd_per_job)
+    out = _run(T.STAGE_FETCH_POSTS,
+               lambda progress: topic.run_topic(conn, settings, spec, runner, eng,
+                                                progress=progress))
+    if out:
+        report_id, _, errors = out
+        for err in errors:
+            st.warning(T.OP_SOURCE_FAILED.format(err=err))
+        st.session_state[KEY] = report_id
+
+
+def saved_analysis(conn, settings):
+    jobs_ = [j for j in db.list_jobs(conn) if j["status"] in ("done", "pending")]
+    if not jobs_:
         st.info(T.OP_NO_JOBS)
         return
     event = st.text_input(T.OP_EVENT, placeholder=T.OP_EVENT_PH, key="op_event")
-    by_id = {j["id"]: j for j in jobs}
+    by_id = {j["id"]: j for j in jobs_}
     chosen = st.multiselect(T.OP_JOBS, list(by_id), format_func=lambda i: job_label(by_id[i]),
                             help=T.OP_JOBS_HELP, key="op_jobs")
+    c1, c2, c3 = st.columns(3)
+    scope = {"country": c1.text_input(T.OP_COUNTRY, value="سوريا", key="op_country"),
+             "region": c2.text_input(T.OP_REGION, placeholder=T.OP_REGION_PH, key="op_region"),
+             "group": c3.text_input(T.OP_GROUP, placeholder=T.OP_GROUP_PH, key="op_group")}
     if chosen:
         items = pipeline.gather_items(conn, chosen)
         posts = sum(1 for i in items if i["item_type"] == "post")
@@ -63,28 +190,20 @@ def new_analysis(conn, settings):
     if eng is None:
         st.error(T.NO_KEY)
         return
-    with st.status(T.OP_STAGE_FRAME, expanded=True) as status:
-        bar = st.progress(0.0, text=T.OP_STAGE_FRAME)
+    report_id = _run(T.OP_STAGE_FRAME, lambda progress: pipeline.run_opinion(
+        conn, chosen, event, eng, progress=progress, scope=scope))
+    if report_id:
+        st.session_state[KEY] = report_id
 
-        def progress(stage, done, total):
-            if stage == "frame":
-                bar.progress(0.02, text=T.OP_STAGE_FRAME)
-            elif stage == "brief":
-                bar.progress(1.0, text=T.OP_STAGE_BRIEF)
-            else:
-                bar.progress(min(1.0, done / max(total, 1)),
-                             text=T.OP_STAGE_EXTRACT.format(done=done, total=total))
-        try:
-            report_id = pipeline.run_opinion(conn, chosen, event, eng, progress=progress)
-        except pipeline.OpinionError as exc:
-            status.update(label=str(exc), state="error")
-            return
-        except Exception as exc:  # تُعرض رسالة عربية بدل تفاصيل تقنية
-            status.update(label=T.FAILED.format(err=str(exc)[:200]), state="error")
-            return
-        bar.empty()
-        status.update(label=T.OP_DONE, state="complete", expanded=False)
-    st.session_state[KEY] = report_id  # يُفتح التقرير الجديد في القائمة أدناه
+
+def new_analysis(conn, settings):
+    st.markdown(f"#### {T.OP_NEW}")
+    mode = st.radio(T.OP_MODE, [T.OP_MODE_TOPIC, T.OP_MODE_SAVED], horizontal=True,
+                    key="op_mode")
+    if mode == T.OP_MODE_TOPIC:
+        topic_analysis(conn, settings)
+    else:
+        saved_analysis(conn, settings)
 
 
 # ------------------------------------------------------------------ عرض التقرير
@@ -189,28 +308,28 @@ def render_report(conn, report_id):
 
     st.markdown(f"#### {T.OP_STANCE}")
     st.plotly_chart(_stacked([("", s["stance"])], ("SUPPORT", "NONE", "OPPOSE"),
-                             vocab.STANCES), use_container_width=True)
+                             vocab.STANCES), width="stretch")
     if s.get("by_kind"):
         st.markdown(f"#### {T.OP_BY_KIND}")
         st.plotly_chart(_stacked(list(s["by_kind"].items()),
                                  ("POSITIVE", "NEUTRAL", "NEGATIVE"), vocab.SENTIMENTS),
-                        use_container_width=True)
+                        width="stretch")
 
     st.markdown(f"#### {T.OP_TOPICS}")
     topics = pd.DataFrame([{**t, "pct": pct(t["pct"])} for t in s["topics"]],
                           columns=list(T.OP_TOPIC_COLS)).rename(columns=T.OP_TOPIC_COLS)
-    st.dataframe(topics, hide_index=True, use_container_width=True)
+    st.dataframe(topics, hide_index=True, width="stretch")
 
     st.markdown(f"#### {T.OP_DEMANDS}")
     if s["demands"]:
         st.caption(T.OP_DEMAND_SHARE.format(pct=pct(s["demand_share"])))
-        st.plotly_chart(_bar(s["demands"]), use_container_width=True)
+        st.plotly_chart(_bar(s["demands"]), width="stretch")
     else:
         st.caption(T.OP_NO_DEMANDS)
 
     if len(s.get("timeline") or []) > 1:
         st.markdown(f"#### {T.OP_TIMELINE}")
-        st.plotly_chart(_timeline(s["timeline"]), use_container_width=True)
+        st.plotly_chart(_timeline(s["timeline"]), width="stretch")
 
     if s.get("examples"):
         st.markdown(f"#### {T.OP_EXAMPLES}")

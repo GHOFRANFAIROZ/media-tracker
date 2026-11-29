@@ -51,6 +51,36 @@ def hashtag_input(hashtag, keywords="", date_from=None, date_to=None, count=50, 
     return run_input
 
 
+def search_query(phrases, place_terms=(), lang="ar"):
+    """استعلام بحث X من عبارات حرة.
+
+    العبارات المفصولة بفاصلة تُجمع بـ OR، وكلمات العبارة الواحدة كلها مطلوبة.
+    place_terms (اختياري): يُشترط ذكر واحد منها على الأقل، مثل «سوريا» أو «حلب».
+    """
+    def group(items):
+        items = [" ".join(str(x).replace('"', "").split()) for x in items]
+        items = [x for x in items if x]
+        if not items:
+            return ""
+        return items[0] if len(items) == 1 else "(" + " OR ".join(items) + ")"
+
+    parts = [group(phrases.replace("،", ",").split(",") if isinstance(phrases, str)
+                   else phrases),
+             group(place_terms), f"lang:{lang}" if lang else ""]
+    return " ".join(p for p in parts if p)
+
+
+def search_input(query, date_from=None, date_to=None, count=50):
+    run_input = {"searchTerms": [query], "maxItems": max(count, MIN_SEARCH_ITEMS),
+                 "sort": "Latest"}
+    if date_from:
+        run_input["start"] = _day(date_from)
+    if date_to:  # نهاية الفترة غير مشمولة في البحث، فنضيف يوماً
+        end = date_to + timedelta(days=1) if isinstance(date_to, date) else date_to
+        run_input["end"] = _day(end)
+    return run_input
+
+
 def account_input(handle, count=20):
     return {"searchTerms": [f"from:{handle}"], "maxItems": max(count, MIN_SEARCH_ITEMS),
             "sort": "Latest"}
