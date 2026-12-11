@@ -124,7 +124,8 @@ def topic_analysis(conn, settings):
     else:
         d_from = d_to = None
         count = topic.FB_POSTS_PER_PAGE
-        st.caption(T.OP_FB_NOTE.format(n=topic.FB_POSTS_PER_PAGE, max=topic.MAX_FB_PAGES))
+        st.caption(T.OP_FB_NOTE.format(n=topic.FB_POSTS_PER_PAGE, max=topic.MAX_FB_PAGES,
+                                       posts=topic.MAX_FB_POST_LINKS))
     with_comments, top_n, per_post = comment_choices(settings, "tp")
 
     spec = topic.TopicSpec(event=event, platform=platform, words=words, pages=pages,
