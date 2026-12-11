@@ -99,3 +99,48 @@ def test_estimate_respects_cap():
     with pytest.raises(FetchError):
         topic.run_topic(db.connect(":memory:"), replace(SETTINGS, max_usd_per_job=0.01), spec,
                         FakeRunner({}), engine(FakeGemini()))
+
+
+POST_LINK = "https://www.facebook.com/sana/posts/pfbid0abc?__cft__=x"
+LINK_COMMENTS = [{"id": f"k{j}", "facebookUrl": "https://www.facebook.com/sana/posts/pfbid0abc",
+                  "postTitle": "احتفالات ساحة الأمويين", "text": f"رأي رقم {j}",
+                  "date": "2026-12-08", "profileName": "شخص", "threadingDepth": 0}
+                 for j in range(6)]
+
+
+def test_post_links_detected_and_split_from_pages():
+    assert fb.is_post_url(POST_LINK) and fb.is_post_url("https://www.facebook.com/share/p/1x/")
+    assert fb.is_post_url("https://www.facebook.com/permalink.php?story_fbid=pfbid1&id=6")
+    assert not fb.is_post_url("https://www.facebook.com/sana")
+    assert "story_fbid" in fb.post_link("https://www.facebook.com/permalink.php?story_fbid=1&id=6")
+    spec = topic.TopicSpec("عيد التحرير", platform="facebook",
+                           pages=[POST_LINK, POST_LINK, "https://www.facebook.com/sana"])
+    posts, page = topic.fetch_specs(spec)
+    assert posts.extra["post_urls"] == [
+        "https://www.facebook.com/sana/posts/pfbid0abc"]
+    assert page.type == "page" and not page.extra.get("post_urls")
+
+
+def test_run_topic_post_links_fetch_comments_directly():
+    conn = db.connect(":memory:")
+    runner = FakeRunner({fb.COMMENTS_ACTOR: LINK_COMMENTS})
+    spec = topic.TopicSpec("عيد التحرير", platform="facebook", pages=[POST_LINK])
+    report_id, job_ids, errors = topic.run_topic(conn, SETTINGS, spec, runner,
+                                                 engine(FakeGemini()))
+    assert not errors and [c[0] for c in runner.calls] == [fb.COMMENTS_ACTOR]
+    job = db.get_job(conn, job_ids[0])
+    assert job["status"] == "pending" and job["params"]["title"] == "عيد التحرير"
+    assert len(db.comments_with_labels(conn, job_ids[0])) == 6
+    posts = db.posts_with_labels(conn, job_ids[0])
+    assert len(posts) == 1 and posts[0]["text"] == "احتفالات ساحة الأمويين"
+    assert store.get_report(conn, report_id)["stats"]["n_comments"] == 6
+    assert all("شخص" not in (c.get("raw_json") or "")
+               for c in db.comments_with_labels(conn, job_ids[0]))
+
+
+def test_post_links_without_comments_explain_why():
+    conn = db.connect(":memory:")
+    spec = topic.TopicSpec("عيد التحرير", platform="facebook", pages=[POST_LINK])
+    with pytest.raises(FetchError, match="تاريخه"):
+        topic.run_topic(conn, SETTINGS, spec, FakeRunner({fb.COMMENTS_ACTOR: []}),
+                        engine(FakeGemini()))

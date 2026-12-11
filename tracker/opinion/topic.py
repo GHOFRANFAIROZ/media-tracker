@@ -2,7 +2,8 @@
 """«موضوع جديد»: يُكتب الموضوع، فتُجلب المنشورات وتعليقاتها، ثم تُقرأ الآراء، بزر واحد.
 
 - X: بحث بكلمات حرة (لا يلزم هاشتاج).
-- فيسبوك: روابط صفحات (أدوات Apify لا تعطي بحثاً موثوقاً بكلمة عامة على فيسبوك).
+- فيسبوك: روابط صفحات، أو روابط منشورات محددة تُجلب تعليقاتها مباشرة (أدوات Apify
+  لا تعطي بحثاً موثوقاً بكلمة عامة على فيسبوك).
 
 الجلب يعيد استخدام مسار المهمة الأولى نفسه (سقف الكلفة، وحذف هوية المعلّقين، والتخزين)،
 لكن بلا تصنيف الضرر، لأن السؤال هنا هو الرأي لا الضرر.
@@ -18,11 +19,12 @@ from tracker.sources.base import FetchError
 
 MAX_FB_PAGES = 5
 FB_POSTS_PER_PAGE = 20
+MAX_FB_POST_LINKS = 20
 
 MSG_EVENT = "يُرجى كتابة اسم الحدث."
 MSG_WORDS = "يُرجى كتابة كلمات البحث (مثلاً: انقطاع المياه، شح المياه)."
-MSG_PAGES = "يُرجى وضع رابط صفحة فيسبوك واحدة على الأقل (رابط في كل سطر)."
-MSG_BAD_PAGE = "هذا الرابط ليس رابط صفحة فيسبوك: {url}"
+MSG_PAGES = "يُرجى وضع رابط صفحة أو منشور فيسبوك واحد على الأقل (رابط في كل سطر)."
+MSG_BAD_PAGE = "هذا الرابط ليس رابط فيسبوك: {url}"
 MSG_DATES = "تاريخ البداية بعد تاريخ النهاية."
 MSG_ALL_FAILED = "تعذّر الجلب من كل المصادر: {err}"
 
@@ -32,7 +34,7 @@ class TopicSpec:
     event: str
     platform: str = "x"            # x | facebook
     words: str = ""                # كلمات البحث على X، مفصولة بفاصلة
-    pages: list = field(default_factory=list)   # روابط صفحات فيسبوك
+    pages: list = field(default_factory=list)   # روابط صفحات أو منشورات فيسبوك
     country: str = ""
     region: str = ""
     group: str = ""
@@ -65,13 +67,21 @@ def fetch_specs(spec):
     if spec.date_from and spec.date_to and spec.date_from > spec.date_to:
         raise FetchError(MSG_DATES)
     if spec.platform == "facebook":
-        pages = spec.pages[:MAX_FB_PAGES]
-        if not pages:
+        if not spec.pages:
             raise FetchError(MSG_PAGES)
-        out = []
-        for url in pages:
+        for url in spec.pages:
             if not fb.is_facebook_url(url):
                 raise FetchError(MSG_BAD_PAGE.format(url=url))
+        links = list(dict.fromkeys(fb.post_link(u) for u in spec.pages
+                                   if fb.is_post_url(u)))[:MAX_FB_POST_LINKS]
+        pages = [u for u in spec.pages if not fb.is_post_url(u)][:MAX_FB_PAGES]
+        out = []
+        if links:  # منشورات محددة: مهمة واحدة تجلب تعليقاتها مباشرة
+            out.append(jobs.FetchSpec("page", "facebook", " ".join(links), count=len(links),
+                                      with_comments=True, top_n=len(links),
+                                      per_post=spec.per_post, title=spec.event.strip(),
+                                      extra={"post_urls": links}))
+        for url in pages:
             out.append(jobs.FetchSpec("page", "facebook", fb.clean_url(url),
                                       count=FB_POSTS_PER_PAGE,
                                       with_comments=spec.with_comments, top_n=spec.top_n,

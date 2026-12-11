@@ -95,6 +95,8 @@ MSG_EMPTY = "لم يُرجِع المصدر أي منشور. يُرجى التح
 MSG_EMPTY_X = (MSG_EMPTY + " ملاحظة: الخطة المجانية لـ Apify تجلب نحو 10 تغريدات فقط "
                "في كل تشغيل، وقد يُرفض التشغيل إن نفد الرصيد.")
 MSG_BAD_URL = "الرابط غير معروف. يُرجى وضع رابط صفحة فيسبوك أو حساب X (أو ‎@اسم_الحساب)."
+MSG_EMPTY_POSTS = ("لم تُرجِع روابط المنشورات أي تعليق. يُرجى فتح المنشور والضغط على تاريخه، "
+                   "ثم نسخ الرابط من شريط العنوان، والتأكد من أن المنشور عام وفيه تعليقات.")
 MSG_NO_HASHTAG = "يُرجى كتابة الهاشتاج."
 MSG_DATES = "تاريخ البداية بعد تاريخ النهاية."
 MSG_TOO_COSTLY = ("الكلفة التقديرية ({usd:.2f} دولار) أعلى من الحد المسموح لكل تشغيل "
@@ -232,6 +234,22 @@ def run_fetch_job(conn, settings, spec, runner, classifier, summarizer, refresh=
     say = progress or (lambda *a: None)
     top_n, per_post = comment_limits(spec, settings)
     try:
+        if spec.extra.get("post_urls"):  # روابط منشورات فيسبوك محددة: التعليقات مباشرة
+            say("fetch_comments", 0, 1)
+            urls = spec.extra.get("post_urls") or []
+            comment_items = runner.run(fb.COMMENTS_ACTOR, fb.comments_input(urls, per_post),
+                                       per_post * len(urls)) or []
+            full = normalize_items(fb.posts_from_comments(comment_items) + comment_items,
+                                   settings.author_hash_salt)
+            if not full.comments:
+                raise FetchError(MSG_EMPTY_POSTS)
+            db.save_posts(conn, job_id, full.posts)
+            db.save_comments(conn, job_id, full.comments)
+            params["apify_usage_usd"] = round(getattr(runner, "last_usage_usd", 0) or 0, 4)
+            params["fetched_posts"] = len(full.posts)
+            db.update_job_params(conn, job_id, params)
+            db.set_job_status(conn, job_id, "pending")
+            return job_id, False
         say("fetch_posts", 0, 1)
         items = _fetch_posts(spec, runner)
         norm = normalize_items(items, settings.author_hash_salt)
