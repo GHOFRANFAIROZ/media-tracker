@@ -15,7 +15,7 @@ def hash_author(raw_author, salt):
 @dataclass
 class Job:
     type: str                 # hashtag | page
-    platform: str             # x | facebook
+    platform: str             # x | facebook | youtube
     params: dict = field(default_factory=dict)
     source: str = "apify"     # apify | file | demo
     status: str = "pending"   # pending | running | done | failed

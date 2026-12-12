@@ -9,7 +9,7 @@ import json
 import logging
 from collections import defaultdict
 from dataclasses import asdict, dataclass, field
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 
 from tracker.analysis import metrics
 from tracker.core import db
@@ -17,6 +17,7 @@ from tracker.core.models import Job
 from tracker.pipeline.cost import estimate_job_usd
 from tracker.sources import apify_facebook as fb
 from tracker.sources import apify_x as xs
+from tracker.sources import youtube as yt
 from tracker.sources.base import FetchError
 from tracker.sources.normalize import normalize_items
 
@@ -97,6 +98,7 @@ MSG_EMPTY_X = (MSG_EMPTY + " ملاحظة: الخطة المجانية لـ Apif
 MSG_BAD_URL = "الرابط غير معروف. يُرجى وضع رابط صفحة فيسبوك أو حساب X (أو ‎@اسم_الحساب)."
 MSG_EMPTY_POSTS = ("لم تُرجِع روابط المنشورات أي تعليق. يُرجى فتح المنشور والضغط على تاريخه، "
                    "ثم نسخ الرابط من شريط العنوان، والتأكد من أن المنشور عام وفيه تعليقات.")
+MSG_NO_TOPIC_POSTS = "لا توجد في هذه الصفحة منشورات عن الموضوع في الفترة المختارة."
 MSG_NO_HASHTAG = "يُرجى كتابة الهاشتاج."
 MSG_DATES = "تاريخ البداية بعد تاريخ النهاية."
 MSG_TOO_COSTLY = ("الكلفة التقديرية ({usd:.2f} دولار) أعلى من الحد المسموح لكل تشغيل "
@@ -187,9 +189,28 @@ def find_cached_job(conn, signature, today=None):
     return None
 
 
+def matches(text, phrases):
+    """النص يحوي إحدى العبارات (كل كلمات العبارة موجودة، دون مراعاة الترتيب)."""
+    t = " ".join((text or "").split())
+    return any(all(w in t for w in ph.split()) for ph in phrases if ph.strip())
+
+
+def in_period(created_at, date_from, date_to):
+    day = (created_at or "")[:10]
+    if not day:
+        return True
+    return ((not date_from or day >= date_from.isoformat())
+            and (not date_to or day <= date_to.isoformat()))
+
+
 def _fetch_posts(spec, runner):
     if spec.platform == "facebook":
-        return runner.run(fb.POSTS_ACTOR, fb.posts_input(spec.query, spec.count), spec.count)
+        run_input = fb.posts_input(spec.query, spec.count)
+        if spec.date_from:
+            run_input["onlyPostsNewerThan"] = spec.date_from.isoformat()
+        if spec.date_to:
+            run_input["onlyPostsOlderThan"] = (spec.date_to + timedelta(days=1)).isoformat()
+        return runner.run(fb.POSTS_ACTOR, run_input, spec.count)
     if spec.extra.get("search"):  # بحث بكلمات (آراء الجمهور)، لا هاشتاج
         run_input = xs.search_input(spec.query, spec.date_from, spec.date_to, spec.count)
     elif spec.type == "hashtag":
@@ -254,6 +275,11 @@ def run_fetch_job(conn, settings, spec, runner, classifier, summarizer, refresh=
         items = _fetch_posts(spec, runner)
         norm = normalize_items(items, settings.author_hash_salt)
         posts = sorted(norm.posts, key=lambda p: p.created_at or "", reverse=True)
+        if spec.extra.get("phrases"):  # صفحات ثابتة: منشورات الموضوع والفترة فقط
+            posts = [p for p in posts if matches(p.text, spec.extra["phrases"])
+                     and in_period(p.created_at, spec.date_from, spec.date_to)]
+            if not posts:
+                raise FetchError(MSG_NO_TOPIC_POSTS)
         if spec.type == "page" and spec.platform == "x":
             posts = posts[:spec.count]  # طلبنا 50 على الأقل، ونعرض العدد المختار
         if not posts:
@@ -291,4 +317,40 @@ def run_fetch_job(conn, settings, spec, runner, classifier, summarizer, refresh=
         return job_id, False
     analyze_job(conn, job_id, classifier, summarizer,
                 top_n=top_n, per_post=per_post, progress=progress)
+    return job_id, False
+
+
+# ------------------------------------------------------------------ يوتيوب (مجاني)
+
+
+def run_youtube_job(conn, settings, spec, client, refresh=False, progress=None):
+    """بحث يوتيوب بالكلمات والفترة ← الفيديوهات الأكثر تعليقاً ← تعليقاتها. بلا تصنيف ضرر.
+
+    spec.extra: {"phrases": [...], "per_video": n}، وspec.count = عدد الفيديوهات.
+    يرجع (job_id, من_الذاكرة؟).
+    """
+    if not refresh:
+        cached = find_cached_job(conn, spec.signature())
+        if cached:
+            return cached, True
+    params = {**spec.params(), "est_cost_usd": 0}
+    job_id = db.create_job(conn, Job(type="hashtag", platform="youtube", params=params,
+                                     source="apify", status="running"))
+    try:
+        posts, comments, info = yt.collect(
+            client, spec.extra.get("phrases") or [spec.query], spec.date_from, spec.date_to,
+            spec.count, spec.extra.get("per_video") or 50, settings.author_hash_salt,
+            progress=progress)
+        db.save_posts(conn, job_id, posts)
+        db.save_comments(conn, job_id, comments)
+        params.update(fetched_posts=len(posts), youtube=info)
+        db.update_job_params(conn, job_id, params)
+    except FetchError as exc:
+        db.set_job_status(conn, job_id, "failed", str(exc))
+        raise
+    except Exception as exc:
+        log.exception("youtube fetch failed for job %s", job_id)
+        db.set_job_status(conn, job_id, "failed", str(exc)[:500])
+        raise FetchError(yt.MSG_NET) from exc
+    db.set_job_status(conn, job_id, "pending")
     return job_id, False

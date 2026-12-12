@@ -9,7 +9,7 @@ SCHEMA = """
 CREATE TABLE IF NOT EXISTS jobs (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   type TEXT NOT NULL CHECK (type IN ('hashtag','page')),
-  platform TEXT NOT NULL CHECK (platform IN ('x','facebook')),
+  platform TEXT NOT NULL CHECK (platform IN ('x','facebook','youtube')),
   params_json TEXT NOT NULL DEFAULT '{}',
   created_at TEXT NOT NULL,
   status TEXT NOT NULL DEFAULT 'pending'
@@ -59,9 +59,26 @@ def connect(path):
         Path(path).parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(path, check_same_thread=False)  # Streamlit يعيد التشغيل في خيوط
     conn.row_factory = sqlite3.Row
-    conn.execute("PRAGMA foreign_keys = ON")
     conn.executescript(SCHEMA)
+    _migrate(conn)
+    conn.execute("PRAGMA foreign_keys = ON")
     return conn
+
+
+def _migrate(conn):
+    """قواعد بيانات قديمة: قيد المنصة لا يقبل youtube، فيُعاد بناء جدول المهام بنفس بياناته."""
+    row = conn.execute(
+        "SELECT sql FROM sqlite_master WHERE type='table' AND name='jobs'").fetchone()
+    if not row or "'youtube'" in row[0]:
+        return
+    new_sql = SCHEMA.split("CREATE TABLE IF NOT EXISTS posts")[0].replace(
+        "CREATE TABLE IF NOT EXISTS jobs", "CREATE TABLE jobs_new")
+    conn.execute("PRAGMA foreign_keys = OFF")
+    with conn:
+        conn.execute(new_sql.strip().rstrip(";"))
+        conn.execute("INSERT INTO jobs_new SELECT * FROM jobs")
+        conn.execute("DROP TABLE jobs")
+        conn.execute("ALTER TABLE jobs_new RENAME TO jobs")
 
 
 def create_job(conn, job):

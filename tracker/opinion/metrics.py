@@ -26,6 +26,9 @@ _EMAIL = re.compile(r"\S+@\S+\.\S+")
 _PHONE = re.compile(r"\+?\d[\d\s\-]{6,}\d")
 
 
+PLATFORM_NAMES = {"youtube": "يوتيوب", "facebook": "فيسبوك", "x": "X"}
+
+
 def anonymize(text, limit=EXAMPLE_CHARS):
     """نص بلا روابط ولا أسماء حسابات ولا بريد ولا أرقام هواتف، مقصوص للعرض."""
     text = _EMAIL.sub("", str(text or ""))
@@ -148,6 +151,12 @@ def compute(rows):
         part = [r for r in relevant if r.get("item_type") == kind]
         if part:
             by_kind[name] = distribution(part, "sentiment", vocab.SENTIMENTS)
+    by_platform, platform_counts = {}, {}
+    for key in sorted({r.get("platform") for r in relevant if r.get("platform")}):
+        part = [r for r in relevant if r.get("platform") == key]
+        name = PLATFORM_NAMES.get(key, key)
+        by_platform[name] = distribution(part, "sentiment", vocab.SENTIMENTS)
+        platform_counts[name] = len(part)
     topic_list = topics(relevant)
     demand_list = demands(relevant)
     with_demand = sum(1 for r in relevant if r.get("demand") not in (None, "", vocab.NO_DEMAND))
@@ -164,6 +173,8 @@ def compute(rows):
         "sentiment": distribution(relevant, "sentiment", vocab.SENTIMENTS),
         "stance": distribution(relevant, "stance", vocab.STANCES),
         "by_kind": by_kind,
+        "by_platform": by_platform,
+        "platform_counts": platform_counts,
         "topics": topic_list,
         "demands": demand_list,
         "demand_share": _pct(with_demand, len(relevant)),
