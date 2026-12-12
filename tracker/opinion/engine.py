@@ -149,12 +149,21 @@ def _to_opinion(item_id, entry, frame, model):
 class OpinionEngine:
     RETRY_DELAYS = (0, 2, 8)
 
-    def __init__(self, model, fallback_model, make_generate, sleep=time.sleep):
-        """make_generate(schema, temperature) -> generate(model, prompt) -> str."""
+    RATE_WAIT = 30  # ثوانٍ إضافية بعد رفض «تجاوز الحد» (429) في المستوى المجاني
+
+    def __init__(self, model, fallback_model, make_generate, sleep=time.sleep,
+                 min_interval=0.0, clock=time.monotonic):
+        """make_generate(schema, temperature) -> generate(model, prompt) -> str.
+
+        min_interval: أقل مدة بين طلبين (ثوانٍ)، لحدود المستوى المجاني لـ Gemini.
+        """
         self.model = model
         self.fallback_model = fallback_model
         self.make_generate = make_generate
         self.sleep = sleep
+        self.min_interval = min_interval or 0.0
+        self.clock = clock
+        self._last = None
         self.errors = []  # آخر أسباب الفشل، لتُعرض للمستخدم بدل فشل صامت
 
     @classmethod
@@ -166,7 +175,8 @@ class OpinionEngine:
 
             def make_generate(schema, temperature):
                 return gemini_generate_factory(key, schema, temperature)
-        return cls(settings.gemini_model, settings.gemini_fallback_model, make_generate)
+        return cls(settings.gemini_model, settings.gemini_fallback_model, make_generate,
+                   min_interval=getattr(settings, "gemini_min_interval", 0.0))
 
     def _ask(self, generate, prompt, what):
         """يرجع (entries, model) أو (None, "") إن فشلت كل المحاولات."""
@@ -174,9 +184,17 @@ class OpinionEngine:
         for delay, model in zip(self.RETRY_DELAYS, models):
             if delay:
                 self.sleep(delay)
+            if self.min_interval and self._last is not None:
+                wait = self.min_interval - (self.clock() - self._last)
+                if wait > 0:
+                    self.sleep(wait)
             try:
+                self._last = self.clock()
                 return parse_response(generate(model, prompt)), model
             except Exception as exc:  # أي فشل في الشبكة أو الرد ← المحاولة التالية
+                text = str(exc)
+                if self.min_interval and ("429" in text or "RESOURCE_EXHAUSTED" in text):
+                    self.sleep(self.RATE_WAIT)
                 log.warning("%s failed on %s: %s", what, model, str(exc)[:200])
                 self.errors.append(f"{model}: {type(exc).__name__}: {str(exc)[:240]}")
                 self.errors = self.errors[-5:]

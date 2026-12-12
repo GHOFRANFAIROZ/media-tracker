@@ -173,8 +173,33 @@ def test_opinion_topic_x_one_click(fetch_app, monkeypatch):
     at.sidebar.radio[0].set_value(T.PAGE_OPINION).run()
     assert at.radio(key="op_mode").value == T.OP_MODE_TOPIC
     at.text_input(key="tp_event").input("مشكلة المياه").run()
+    at.multiselect(key="tp_platforms").set_value(["X"]).run()
     at.text_input(key="tp_words").input("انقطاع المياه").run()
     assert any("الكلفة التقديرية" in i.value for i in at.info)
     at.button(key="tp_start").click().run()
     assert not at.exception
     assert "مشكلة المياه" in " ".join(s.value for s in at.subheader)
+
+
+def test_opinion_topic_youtube_one_click(fetch_app, monkeypatch):
+    from test_opinion import FakeGemini
+    from test_youtube import FakeHTTP
+
+    from tracker.opinion.engine import OpinionEngine
+    from tracker.sources import youtube as yt
+
+    fake = FakeGemini()
+    monkeypatch.setattr(OpinionEngine, "from_settings", classmethod(
+        lambda cls, s: OpinionEngine("main", "lite", fake.make, sleep=lambda x: None)))
+    monkeypatch.setattr(yt, "YouTubeClient",
+                        lambda key, http_get=None: yt.__dict__["_Real"]("k", FakeHTTP()))
+    monkeypatch.setenv("YOUTUBE_API_KEY", "fake")
+    at = fetch_app
+    at.run()
+    at.sidebar.radio[0].set_value(T.PAGE_OPINION).run()
+    at.text_input(key="tp_event").input("عيد التحرير").run()
+    at.text_input(key="tp_words").input("عيد التحرير").run()
+    assert at.multiselect(key="tp_platforms").value == [T.OP_YT]
+    at.button(key="tp_start").click().run()
+    assert not at.exception
+    assert "عيد التحرير" in " ".join(s.value for s in at.subheader)

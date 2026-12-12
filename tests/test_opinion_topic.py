@@ -95,7 +95,7 @@ def test_run_topic_facebook_pages_one_failing():
 def test_estimate_respects_cap():
     spec = topic.TopicSpec("حدث", words="كلمة", count=500, top_n=20, per_post=200)
     est = topic.estimate(spec, SETTINGS)
-    assert est["total"] > 0 and est["n_items"] <= 1500
+    assert est["total"] > 0 and est["n_items"] <= SETTINGS.opinion_max_items
     with pytest.raises(FetchError):
         topic.run_topic(db.connect(":memory:"), replace(SETTINGS, max_usd_per_job=0.01), spec,
                         FakeRunner({}), engine(FakeGemini()))

@@ -247,6 +247,24 @@ def test_pdf_from_demo_has_two_pages_or_less():
     assert report_pdf.file_name(rep).endswith(".pdf")
 
 
+def test_pdf_shows_platforms_and_collection_log():
+    from tracker.opinion import report_pdf
+
+    conn = db.connect(":memory:")
+    rep = store.get_report(conn, pipeline.load_demo(conn))
+    rep["stats"]["by_platform"] = {"يوتيوب": rep["stats"]["sentiment"],
+                                   "فيسبوك": rep["stats"]["sentiment"]}
+    rep["stats"]["platform_counts"] = {"يوتيوب": 90, "فيسبوك": 60}
+    rep["meta"]["capped"], rep["meta"]["max_items"] = True, 2000
+    rep["meta"]["collection"] = [{"platform": "youtube", "query": "عيد التحرير",
+                                  "date_from": "2026-12-05", "date_to": "2026-12-10",
+                                  "collected_at": "2026-12-11T10:00", "posts": 40,
+                                  "comments": 1800}]
+    data = report_pdf.build_pdf(rep)
+    assert data.startswith(b"%PDF")
+    assert report_pdf._log_line(rep["meta"]["collection"][0]).count("1800") == 1
+
+
 def test_pdf_handles_empty_report():
     from tracker.opinion import report_pdf
 

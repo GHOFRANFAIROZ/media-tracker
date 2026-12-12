@@ -37,6 +37,9 @@ class Settings:
     top_posts_for_comments: int = 5
     max_usd_per_job: float = 3.0
     author_hash_salt: str = ""
+    youtube_api_key: str = ""
+    opinion_max_items: int = 2000      # سقف النصوص في تحليل الآراء الواحد
+    gemini_min_interval: float = 0.0   # ثوانٍ بين طلبات Gemini (للمستوى المجاني: 4–6)
     db_path: str = str(ROOT / "data" / "tracker.db")
 
     @classmethod
@@ -56,5 +59,8 @@ class Settings:
             top_posts_for_comments=_int(env, "TOP_POSTS_FOR_COMMENTS", d.top_posts_for_comments),
             max_usd_per_job=_float(env, "MAX_USD_PER_JOB", d.max_usd_per_job),
             author_hash_salt=env.get("AUTHOR_HASH_SALT", ""),
+            youtube_api_key=env.get("YOUTUBE_API_KEY", ""),
+            opinion_max_items=_int(env, "OPINION_MAX_ITEMS", d.opinion_max_items),
+            gemini_min_interval=_float(env, "GEMINI_MIN_INTERVAL", d.gemini_min_interval),
             db_path=env.get("TRACKER_DB_PATH") or d.db_path,
         )

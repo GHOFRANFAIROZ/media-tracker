@@ -2,6 +2,7 @@
 """صفحة «آراء الجمهور»: تحليل جديد من نتائج الجلب، وعرض التقرير، وتنزيل ورقة PDF."""
 import json
 from datetime import date, timedelta
+from pathlib import Path
 
 import pandas as pd
 import plotly.graph_objects as go
@@ -93,50 +94,84 @@ def comment_choices(settings, key):
     return with_comments, top_n, per_post
 
 
+def _pages_file(settings):
+    return Path(settings.db_path).parent / "fb_pages.txt"
+
+
+def saved_pages(settings):
+    """قائمة صفحات فيسبوك الثابتة (تُكتب مرة واحدة، وتُحفظ على الجهاز خارج git)."""
+    try:
+        return _pages_file(settings).read_text(encoding="utf-8")
+    except OSError:
+        return ""
+
+
+def save_pages(settings, pages):
+    try:
+        f = _pages_file(settings)
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_text("\n".join(pages), encoding="utf-8")
+    except OSError:
+        pass
+
+
 def topic_analysis(conn, settings):
     """موضوع جديد: الكلمات والنطاق والفترة، ثم جلب وقراءة آراء بزر واحد."""
     st.caption(T.OP_TOPIC_HELP)
     event = st.text_input(T.OP_EVENT, placeholder=T.OP_EVENT_PH2, key="tp_event")
-    platform = T.OP_PLATFORMS[st.selectbox(T.OP_PLATFORM, list(T.OP_PLATFORMS),
-                                           key="tp_platform")]
+    names = st.multiselect(T.OP_PLATFORMS_FIELD, list(T.OP_PLATFORMS), default=[T.OP_YT],
+                           help=T.OP_PLATFORMS_HELP, key="tp_platforms")
+    platforms = [T.OP_PLATFORMS[n] for n in names]
     words, pages, require_place = "", [], False
-    if platform == "x":
-        words = st.text_input(T.OP_WORDS, placeholder=T.OP_WORDS_PH, help=T.OP_WORDS_HELP,
-                              key="tp_words")
-        st.caption(T.X_FREE_NOTE)
-    else:
-        pages = topic.parse_pages(st.text_area(T.OP_PAGES, placeholder=T.OP_PAGES_PH,
+    words = st.text_input(T.OP_WORDS, placeholder=T.OP_WORDS_PH, help=T.OP_WORDS_HELP,
+                          key="tp_words")
+    if "facebook" in platforms:
+        pages = topic.parse_pages(st.text_area(T.OP_PAGES, value=saved_pages(settings),
+                                               placeholder=T.OP_PAGES_PH,
                                                help=T.OP_PAGES_HELP, key="tp_pages"))
+        if st.checkbox(T.OP_SAVE_PAGES, key="tp_save_pages") and pages:
+            save_pages(settings, pages)
+        st.caption(T.OP_FB_NOTE.format(n=topic.FB_POSTS_FILTERED, max=topic.MAX_FB_PAGES,
+                                       posts=topic.MAX_FB_POST_LINKS))
     c1, c2, c3 = st.columns(3)
     country = c1.text_input(T.OP_COUNTRY, value="سوريا", key="tp_country")
     region = c2.text_input(T.OP_REGION, placeholder=T.OP_REGION_PH, key="tp_region")
     group = c3.text_input(T.OP_GROUP, placeholder=T.OP_GROUP_PH, help=T.OP_GROUP_HELP,
                           key="tp_group")
-    if platform == "x":
+    today = date.today()
+    c1, c2 = st.columns(2)
+    d_from = c1.date_input(T.DATE_FROM, value=today - timedelta(days=7), max_value=today,
+                           key="tp_from")
+    d_to = c2.date_input(T.DATE_TO, value=today, max_value=today, key="tp_to")
+    yt_videos, yt_per = topic.YT_VIDEOS, topic.YT_PER_VIDEO
+    if "youtube" in platforms:
+        c1, c2 = st.columns(2)
+        yt_videos = c1.selectbox(T.OP_YT_VIDEOS, [20, 40, 60, 80], index=1, key="tp_ytv")
+        yt_per = c2.selectbox(T.OP_YT_PER, [30, 50, 100], index=1, key="tp_ytp")
+        st.caption(T.OP_YT_NOTE)
+        if not settings.youtube_api_key:
+            st.warning(T.OP_NO_YT_KEY)
+    count = 50
+    if "x" in platforms:
         require_place = st.checkbox(T.OP_REQUIRE_PLACE, help=T.OP_REQUIRE_PLACE_HELP,
                                     key="tp_place")
-        today = date.today()
-        c1, c2, c3 = st.columns(3)
-        d_from = c1.date_input(T.DATE_FROM, value=today - timedelta(days=7), max_value=today,
-                               key="tp_from")
-        d_to = c2.date_input(T.DATE_TO, value=today, max_value=today, key="tp_to")
-        count = c3.selectbox(T.COUNT_FIELD, [50, 100, 200, 500], key="tp_count")
-    else:
-        d_from = d_to = None
-        count = topic.FB_POSTS_PER_PAGE
-        st.caption(T.OP_FB_NOTE.format(n=topic.FB_POSTS_PER_PAGE, max=topic.MAX_FB_PAGES,
-                                       posts=topic.MAX_FB_POST_LINKS))
-    with_comments, top_n, per_post = comment_choices(settings, "tp")
+        count = st.selectbox(T.COUNT_FIELD, [50, 100, 200, 500], key="tp_count")
+        st.caption(T.X_FREE_NOTE)
+    with_comments, top_n, per_post = True, None, None
+    if {"facebook", "x"} & set(platforms):
+        with_comments, top_n, per_post = comment_choices(settings, "tp")
 
-    spec = topic.TopicSpec(event=event, platform=platform, words=words, pages=pages,
+    spec = topic.TopicSpec(event=event, platform=(platforms or ["youtube"])[0],
+                           platforms=platforms, words=words, pages=pages,
                            country=country, region=region, group=group,
                            require_place=require_place, date_from=d_from, date_to=d_to,
                            count=count, with_comments=with_comments, top_n=top_n,
-                           per_post=per_post)
+                           per_post=per_post, yt_videos=yt_videos, yt_per_video=yt_per)
     allowed = False
-    if not settings.apify_token:
+    needs_apify = bool({"facebook", "x"} & set(platforms))
+    if needs_apify and not settings.apify_token:
         st.warning(T.NO_APIFY)
-    elif event.strip() and (words.strip() or pages):
+    elif event.strip() and platforms and (words.strip() or pages):
         try:
             est = topic.estimate(spec, settings)
             st.info(T.EST_FETCH.format(**est))
@@ -153,7 +188,8 @@ def topic_analysis(conn, settings):
     if eng is None:
         st.error(T.NO_KEY)
         return
-    runner = apify_runner.ApifyRunner(settings.apify_token, max_usd=settings.max_usd_per_job)
+    runner = (apify_runner.ApifyRunner(settings.apify_token, max_usd=settings.max_usd_per_job)
+              if needs_apify else None)
     out = _run(T.STAGE_FETCH_POSTS,
                lambda progress: topic.run_topic(conn, settings, spec, runner, eng,
                                                 progress=progress))

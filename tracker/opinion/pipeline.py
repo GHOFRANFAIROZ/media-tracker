@@ -54,8 +54,25 @@ def estimate_usd(n_items):
     return round(tin / 1e6 * GEMINI_IN_PER_M + tout / 1e6 * GEMINI_OUT_PER_M, 3)
 
 
+def collection_log(conn, job_ids):
+    """سجل الجمع لكل مصدر: المنصة، والكلمات أو الرابط، والفترة، وما جُمع."""
+    out = []
+    for job_id in job_ids:
+        job = db.get_job(conn, job_id)
+        if not job:
+            continue
+        p = job["params"]
+        out.append({"platform": job["platform"], "query": p.get("query"),
+                    "title": p.get("title"), "date_from": p.get("date_from"),
+                    "date_to": p.get("date_to"), "collected_at": job["created_at"],
+                    "posts": len(db.get_posts(conn, job_id)),
+                    "comments": len(db.get_comments(conn, job_id))})
+    return out
+
+
 def rows_for_metrics(items, opinions):
     return [{"item_type": i["item_type"], "text": i["text"], "created_at": i["created_at"],
+             "platform": i.get("platform"),
              "relevant": o.relevant, "sentiment": o.sentiment, "stance": o.stance,
              "topic": o.topic, "demand": o.demand, "confidence": o.confidence}
             for i, o in zip(items, opinions)]
@@ -72,7 +89,7 @@ def source_meta(conn, job_ids):
     return {"titles": titles, "platforms": sorted(platforms)}
 
 
-def run_opinion(conn, job_ids, event, engine, progress=None, scope=None):
+def run_opinion(conn, job_ids, event, engine, progress=None, scope=None, max_items=MAX_ITEMS):
     """يرجع رقم التقرير. progress(stage, done, total) اختياري.
 
     scope: {"country", "region", "group", "keywords"} اختياري، يُعطى للنموذج سياقاً
@@ -83,7 +100,7 @@ def run_opinion(conn, job_ids, event, engine, progress=None, scope=None):
         raise OpinionError("يُرجى كتابة اسم الحدث.")
     if not job_ids:
         raise OpinionError("يُرجى اختيار نتيجة جلب واحدة على الأقل.")
-    items = gather_items(conn, job_ids)
+    items = gather_items(conn, job_ids, limit=max_items)
     if not items:
         raise OpinionError("لا توجد نصوص في النتائج المختارة.")
     say = progress or (lambda *a: None)
@@ -99,7 +116,9 @@ def run_opinion(conn, job_ids, event, engine, progress=None, scope=None):
     stats = metrics.compute(rows_for_metrics(items, opinions))
     brief = engine.brief(event, stats, context=context)
     meta = source_meta(conn, job_ids)
-    meta["capped"] = len(items) >= MAX_ITEMS
+    meta["capped"] = len(items) >= max_items
+    meta["max_items"] = max_items
+    meta["collection"] = collection_log(conn, job_ids)
     meta["scope"] = scope
     meta["engine_errors"] = list(getattr(engine, "errors", []))[-3:]
     return store.save_report(

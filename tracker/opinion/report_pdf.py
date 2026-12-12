@@ -41,7 +41,7 @@ STANCE_COLORS = {"SUPPORT": HexColor("#0f766e"), "OPPOSE": HexColor("#b45309"),
 
 TITLE = "قراءة رقمية لآراء الجمهور"
 DISCLAIMER = "قراءة آلية — إشارات لا أحكام، وتحتاج مراجعة بشرية قبل اعتمادها."
-PLATFORM_AR = {"x": "X", "facebook": "فيسبوك"}
+PLATFORM_AR = {"x": "X", "facebook": "فيسبوك", "youtube": "يوتيوب"}
 LIMITS = [
     "من يكتب على الإنترنت لا يمثّل كل الناس؛ فالنِّسب تصف العينة المجموعة، لا المجتمع كله.",
     "التصنيف آلي (Gemini)، ويخطئ أحياناً في السخرية واللهجات؛ لذا يحتاج مراجعة بشرية.",
@@ -394,6 +394,22 @@ def _indicators(sh, s):
                             for k in ("POSITIVE", "NEUTRAL", "NEGATIVE")], label_w=118)
         sh.legend([(vocab.SENTIMENTS[k], COLORS[k]) for k in ("POSITIVE", "NEUTRAL",
                                                               "NEGATIVE")])
+    _platforms(sh, s)
+
+
+def _platforms(sh, s):
+    """الاتجاه لكل منصة، حين تكون العينة من أكثر من منصة."""
+    by = s.get("by_platform") or {}
+    if len(by) < 2:
+        return
+    sh.gap(4)
+    for name, dist in by.items():
+        d = {x["key"]: x for x in dist}
+        count = (s.get("platform_counts") or {}).get(name, 0)
+        sh.stacked_bar(f"{name} ({count})",
+                       [(d[k]["pct"], COLORS[k], pct(d[k]["pct"]))
+                        for k in ("POSITIVE", "NEUTRAL", "NEGATIVE")], label_w=118)
+    sh.legend([(vocab.SENTIMENTS[k], COLORS[k]) for k in ("POSITIVE", "NEUTRAL", "NEGATIVE")])
 
 
 def _overview(sh, report):
@@ -453,7 +469,22 @@ def _method(sh, report):
     s = report["stats"]
     lines = [f"جُمعت {s['n_items']} مادة من المنصات المذكورة، وصنّف كلَّ مادة نموذجُ Gemini "
              "إلى: الصلة بالحدث، والاتجاه، والموقف من طريقة التعامل، والمحور، والمطلب."]
+    meta = report.get("meta") or {}
+    if meta.get("capped"):
+        lines.append(f"حُلّل أول {meta.get('max_items')} مادة فقط (الحد الأعلى المضبوط).")
+    lines += [_log_line(c) for c in meta.get("collection") or []]
     sh.bullets(lines + LIMITS, size=8)
+
+
+def _log_line(c):
+    """سطر من سجل الجمع: المنصة، والبحث، والفترة، ووقت الجمع، والأعداد."""
+    when = ""
+    if c.get("date_from") or c.get("date_to"):
+        when = f" · الفترة {c.get('date_from') or '…'} – {c.get('date_to') or '…'}"
+    return (f"سجل الجمع — {PLATFORM_AR.get(c.get('platform'), c.get('platform'))}: "
+            f"«{c.get('query') or c.get('title') or ''}»{when} · جُمع في "
+            f"{fmt_day(c.get('collected_at'))} · {c.get('posts', 0)} مادة و"
+            f"{c.get('comments', 0)} تعليقاً")
 
 
 def _draw(report, total_pages=None):
